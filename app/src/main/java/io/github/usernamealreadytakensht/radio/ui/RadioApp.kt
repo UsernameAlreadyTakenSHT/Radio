@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.usernamealreadytakensht.radio.AmBandwidth
+import io.github.usernamealreadytakensht.radio.BuiltInFm
 import io.github.usernamealreadytakensht.radio.DabState
 import io.github.usernamealreadytakensht.radio.Favorite
 import io.github.usernamealreadytakensht.radio.RadioViewModel
@@ -322,6 +323,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                     }
                 }
             }
+            if (mode == SdrMode.FM) BuiltInFmCard()
             SourceCard(s, vm)
             GainCard(s, vm, mode)
             if (mode == SdrMode.AM) {
@@ -331,6 +333,24 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+    }
+}
+
+/** Opens the phone's own FM app, on phones that have a tuner (headphones as antenna). */
+@Composable
+private fun BuiltInFmCard() {
+    val context = LocalContext.current
+    val app = remember { BuiltInFm.find(context) } ?: return
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Tuner FM du téléphone", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Ce téléphone a sa propre radio FM (écouteurs branchés comme antenne). Android ne permet pas " +
+                    "de la piloter d'ici : elle s'ouvre dans son appli.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = { runCatching { context.startActivity(app.launch) } }) { Text("Ouvrir « ${app.label} »") }
         }
     }
 }

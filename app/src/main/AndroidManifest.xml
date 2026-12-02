@@ -9,6 +9,41 @@
     <!-- The RTL-SDR key is optional: the webradio works without it. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
+    <!-- Android 11+: to find the phone's own FM radio app (BuiltInFm). -->
+    <queries>
+        <package android:name="com.android.fmradio" />
+        <package android:name="com.android.FMRadio" />
+        <package android:name="com.mediatek.FMRadio" />
+        <package android:name="com.caf.fmradio" />
+        <package android:name="com.codeaurora.fmradio" />
+        <package android:name="com.qualcomm.fmradio" />
+        <package android:name="com.sec.android.app.fm" />
+        <package android:name="com.samsung.android.app.fm" />
+        <package android:name="com.miui.fm" />
+        <package android:name="com.miui.fmradio" />
+        <package android:name="com.motorola.fmplayer" />
+        <package android:name="com.motorola.android.fmradio" />
+        <package android:name="com.huawei.android.FMRadio" />
+        <package android:name="com.hihonor.fmradio" />
+        <package android:name="com.sonyericsson.fmradio" />
+        <package android:name="com.sonymobile.fmradio" />
+        <package android:name="com.lge.fmradio" />
+        <package android:name="com.htc.fm" />
+        <package android:name="com.asus.fmradio" />
+        <package android:name="com.lenovo.fm" />
+        <package android:name="com.oppo.fmradio" />
+        <package android:name="com.coloros.fmradio" />
+        <package android:name="com.oneplus.fmradio" />
+        <package android:name="com.realme.fmradio" />
+        <package android:name="com.hmdglobal.app.fmradio" />
+        <package android:name="com.zte.fmradio" />
+        <package android:name="com.tcl.fmradio" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <!-- Many webradio streams are still plain http. -->
     <application
         android:allowBackup="true"
