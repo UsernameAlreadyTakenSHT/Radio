@@ -115,8 +115,8 @@ private const val MW_MAX = 1_602_000L
 private const val MW_STEP = 9_000L
 
 fun formatFrequency(mode: SdrMode, hz: Long): String = when (mode) {
-    SdrMode.FM -> String.format(Locale.FRANCE, "%.1f MHz", hz / 1e6)
-    SdrMode.AM -> if (hz < 2_000_000) "${hz / 1000} kHz" else String.format(Locale.FRANCE, "%.3f MHz", hz / 1e6)
+    SdrMode.FM -> String.format(Locale.US, "%.1f MHz", hz / 1e6)
+    SdrMode.AM -> if (hz < 2_000_000) "${hz / 1000} kHz" else String.format(Locale.US, "%.3f MHz", hz / 1e6)
 }
 
 @Composable
@@ -143,7 +143,7 @@ fun RadioApp(vm: RadioViewModel = viewModel()) {
             try {
                 driver.launch(RtlSdrDriver.intent())
             } catch (_: ActivityNotFoundException) {
-                vm.onDriverResult("Installe l'appli « RTL-SDR driver » (${RtlSdrDriver.PACKAGE}), ou choisis un serveur rtl_tcp réseau.")
+                vm.onDriverResult("Install the \"RTL-SDR driver\" app (${RtlSdrDriver.PACKAGE}), or choose a network rtl_tcp server.")
             }
         }
     }
@@ -189,8 +189,8 @@ private fun NowPlayingBar(vm: RadioViewModel) {
     val connecting = (mode != null && sdr.connecting) || (playingDab != null && dab.connecting)
     val (title, subtitle) = when {
         mode != null -> formatFrequency(mode, sdr.frequency(mode)) to
-            (mode.name + (if (sdr.stereo) " · stéréo" else "") + (if (connecting) " · connexion…" else ""))
-        playingDab != null -> playingDab.label to ("DAB+ · ${playingDab.ensemble}" + (if (connecting) " · connexion…" else ""))
+            (mode.name + (if (sdr.stereo) " · stereo" else "") + (if (connecting) " · connecting…" else ""))
+        playingDab != null -> playingDab.label to ("DAB+ · ${playingDab.ensemble}" + (if (connecting) " · connecting…" else ""))
         web != null -> web!!.let { np -> (np.station ?: "Webradio") to (np.error ?: np.title ?: "Webradio") }
         else -> null to null
     }
@@ -220,7 +220,7 @@ private fun NowPlayingBar(vm: RadioViewModel) {
                 }
                 SleepTimerButton(sleepAt, vm::setSleepTimer)
                 FilledIconButton(onClick = vm::stopAll, shapes = IconButtonDefaults.shapes()) {
-                    Icon(RadioIcons.Stop, contentDescription = "Arrêter")
+                    Icon(RadioIcons.Stop, contentDescription = "Stop")
                 }
             }
         }
@@ -232,7 +232,7 @@ private fun SleepTimerButton(sleepAt: Long?, onSet: (Int?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         if (sleepAt == null) {
-            IconButton(onClick = { open = true }) { Icon(RadioIcons.Bedtime, contentDescription = "Minuteur de veille") }
+            IconButton(onClick = { open = true }) { Icon(RadioIcons.Bedtime, contentDescription = "Sleep timer") }
         } else {
             val minutes = ((sleepAt - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1)
             AssistChip(
@@ -243,9 +243,9 @@ private fun SleepTimerButton(sleepAt: Long?, onSet: (Int?) -> Unit) {
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (m in listOf(15, 30, 45, 60, 90)) {
-                DropdownMenuItem(text = { Text("Arrêt dans $m min") }, onClick = { onSet(m); open = false })
+                DropdownMenuItem(text = { Text("Stop in $m min") }, onClick = { onSet(m); open = false })
             }
-            if (sleepAt != null) DropdownMenuItem(text = { Text("Désactiver") }, onClick = { onSet(null); open = false })
+            if (sleepAt != null) DropdownMenuItem(text = { Text("Turn off") }, onClick = { onSet(null); open = false })
         }
     }
 }
@@ -273,7 +273,7 @@ private fun Star(on: Boolean, onToggle: () -> Unit) {
     IconButton(onClick = onToggle) {
         Icon(
             if (on) RadioIcons.Star else RadioIcons.StarOutline,
-            contentDescription = if (on) "Retirer des favoris" else "Ajouter aux favoris",
+            contentDescription = if (on) "Remove from favourites" else "Add to favourites",
             tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -348,7 +348,7 @@ private fun WebTab(vm: RadioViewModel) {
             OutlinedTextField(
                 value = s.query,
                 onValueChange = vm::setQuery,
-                placeholder = { Text("Chercher une station") },
+                placeholder = { Text("Search for a station") },
                 leadingIcon = { Icon(RadioIcons.Search, null) },
                 singleLine = true,
                 shape = MaterialTheme.shapes.extraLarge,
@@ -361,10 +361,10 @@ private fun WebTab(vm: RadioViewModel) {
                 onClick = vm::search,
                 shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.size(IconButtonDefaults.mediumContainerSize()),
-            ) { Icon(RadioIcons.Search, contentDescription = "Chercher") }
+            ) { Icon(RadioIcons.Search, contentDescription = "Search") }
         }
         Box(Modifier.padding(horizontal = 16.dp)) {
-            ChoiceGroup(listOf(true, false), s.franceOnly, { if (it) "France" else "Monde" }, vm::setFranceOnly)
+            ChoiceGroup(listOf(true, false), s.countryOnly, { if (it) Locale.getDefault().displayCountry.ifEmpty { "My country" } else "World" }, vm::setCountryOnly)
         }
         Spacer(Modifier.size(8.dp))
         FavoritesRow(favorites.filterIsInstance<Favorite.Web>(), vm::playFavorite)
@@ -424,11 +424,11 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                             onClick = { vm.seek(mode, -1, min, max, step) },
                             enabled = active && !s.seeking,
                             shapes = IconButtonDefaults.shapes(),
-                        ) { Icon(RadioIcons.Previous, contentDescription = "Station précédente") }
+                        ) { Icon(RadioIcons.Previous, contentDescription = "Previous station") }
                         FilledTonalIconButton(
                             onClick = { vm.setFrequency(mode, (freq - step).coerceAtLeast(min)) },
                             shapes = IconButtonDefaults.shapes(),
-                        ) { Icon(RadioIcons.Minus, contentDescription = "Fréquence −") }
+                        ) { Icon(RadioIcons.Minus, contentDescription = "Frequency −") }
                         // Play/stop: a large toggle whose shape morphs (round when off, square-ish when on).
                         FilledIconToggleButton(
                             checked = active,
@@ -448,7 +448,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                             } else {
                                 Icon(
                                     if (active) RadioIcons.Stop else RadioIcons.Play,
-                                    contentDescription = if (active) "Arrêter" else "Écouter",
+                                    contentDescription = if (active) "Stop" else "Listen",
                                     modifier = Modifier.size(IconButtonDefaults.largeIconSize),
                                 )
                             }
@@ -456,12 +456,12 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                         FilledTonalIconButton(
                             onClick = { vm.setFrequency(mode, (freq + step).coerceAtMost(max)) },
                             shapes = IconButtonDefaults.shapes(),
-                        ) { Icon(RadioIcons.Plus, contentDescription = "Fréquence +") }
+                        ) { Icon(RadioIcons.Plus, contentDescription = "Frequency +") }
                         FilledTonalIconButton(
                             onClick = { vm.seek(mode, 1, min, max, step) },
                             enabled = active && !s.seeking,
                             shapes = IconButtonDefaults.shapes(),
-                        ) { Icon(RadioIcons.Next, contentDescription = "Station suivante") }
+                        ) { Icon(RadioIcons.Next, contentDescription = "Next station") }
                     }
                     Slider(
                         value = freq.coerceIn(min, max).toFloat(),
@@ -474,22 +474,22 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
             s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             if (mode == SdrMode.AM) {
-                SectionCard("Largeur de bande") {
+                SectionCard("Bandwidth") {
                     ChoiceGroup(AmBandwidth.entries, s.amBandwidth, { "${(it.hz / 1000).toInt()} kHz" }, vm::setAmBandwidth)
                     Text(
-                        "Étroite : moins de bruit et de stations voisines. Large : meilleur son si le signal est fort.",
+                        "Narrow: less noise and fewer neighbouring stations. Wide: better sound when the signal is strong.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                SectionCard("Fréquence libre") { ShortwaveEntry { vm.setFrequency(SdrMode.AM, it) } }
+                SectionCard("Any frequency") { ShortwaveEntry { vm.setFrequency(SdrMode.AM, it) } }
             }
             if (mode == SdrMode.FM) BuiltInFmCard()
             SourceCard(s, vm)
             GainCard(s, vm, mode)
             if (mode == SdrMode.AM) {
                 Text(
-                    "AM : branche un long fil (5 à 20 m) sur l'antenne, loin des chargeurs et box. " +
-                        "Les radios françaises n'émettent plus en AM ; la nuit, on capte l'étranger.",
+                    "AM: connect a long wire (5 to 20 m) to the antenna input, away from chargers and routers. " +
+                        "Many countries have closed their AM stations; at night, stations from far away come in.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -500,13 +500,13 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
 @Composable
 private fun SdrStatus(s: SdrState, mode: SdrMode, active: Boolean) {
     val text = when {
-        !active -> "Arrêté"
-        s.connecting -> "Connexion à la clé…"
+        !active -> "Stopped"
+        s.connecting -> "Connecting to the key…"
         else -> listOfNotNull(
             s.tuner,
             s.signalDb?.let { "%.0f dBFS".format(it) },
-            if (mode == SdrMode.FM) (if (s.stereo) "stéréo" else "mono") else null,
-            if (s.seeking) "recherche…" else null,
+            if (mode == SdrMode.FM) (if (s.stereo) "stereo" else "mono") else null,
+            if (s.seeking) "seeking…" else null,
         ).joinToString(" · ")
     }
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -517,13 +517,13 @@ private fun SdrStatus(s: SdrState, mode: SdrMode, active: Boolean) {
 private fun BuiltInFmCard() {
     val context = LocalContext.current
     val app = remember { BuiltInFm.find(context) } ?: return
-    SectionCard("Tuner FM du téléphone") {
+    SectionCard("Phone's FM tuner") {
         Text(
-            "Ce téléphone a sa propre radio FM (écouteurs branchés comme antenne). Android ne permet pas " +
-                "de la piloter d'ici : elle s'ouvre dans son appli.",
+            "This phone has its own FM radio (wired headphones as the antenna). Android gives no way " +
+                "to drive it from here: it opens in its own app.",
             style = MaterialTheme.typography.bodySmall,
         )
-        Button(onClick = { runCatching { context.startActivity(app.launch) } }) { Text("Ouvrir « ${app.label} »") }
+        Button(onClick = { runCatching { context.startActivity(app.launch) } }) { Text("Open \"${app.label}\"") }
     }
 }
 
@@ -536,14 +536,14 @@ private fun ShortwaveEntry(onTune: (Long) -> Unit) {
         OutlinedTextField(
             value = text,
             onValueChange = { text = it.filter(Char::isDigit).take(5) },
-            label = { Text("kHz (500 à 30 000, ondes courtes comprises)") },
+            label = { Text("kHz (500 to 30,000, shortwave included)") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { khz?.let { onTune(it * 1000) } }),
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        Button(onClick = { khz?.let { onTune(it * 1000) } }, enabled = khz != null) { Text("Aller") }
+        Button(onClick = { khz?.let { onTune(it * 1000) } }, enabled = khz != null) { Text("Tune") }
     }
 }
 
@@ -553,21 +553,21 @@ private fun SourceCard(s: SdrState, vm: RadioViewModel) {
         ChoiceGroup(
             listOf(SdrSource.LOCAL, SdrSource.NETWORK),
             s.source,
-            { if (it == SdrSource.LOCAL) "Clé USB" else "Réseau" },
+            { if (it == SdrSource.LOCAL) "USB key" else "Network" },
             vm::setSource,
         )
         Text(
             if (s.source == SdrSource.LOCAL) {
-                "Clé branchée sur ce téléphone, via l'appli « RTL-SDR driver »."
+                "Key plugged into this phone, through the \"RTL-SDR driver\" app."
             } else {
-                "Serveur rtl_tcp sur un PC ou un Raspberry Pi."
+                "rtl_tcp server on a PC or a Raspberry Pi."
             },
             style = MaterialTheme.typography.bodySmall,
         )
         if (s.source == SdrSource.NETWORK) {
             Row {
                 OutlinedTextField(
-                    value = s.host, onValueChange = vm::setHost, label = { Text("Adresse") },
+                    value = s.host, onValueChange = vm::setHost, label = { Text("Address") },
                     singleLine = true, modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -578,7 +578,7 @@ private fun SourceCard(s: SdrState, vm: RadioViewModel) {
                 )
             }
         }
-        SwitchRow("Alimentation antenne (Bias-T)", "Seulement pour une antenne active", s.biasTee, vm::setBiasTee)
+        SwitchRow("Antenna power (Bias-T)", "Only for an active antenna", s.biasTee, vm::setBiasTee)
     }
 }
 
@@ -609,16 +609,16 @@ private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange
 
 @Composable
 private fun GainCard(s: SdrState, vm: RadioViewModel, mode: SdrMode?) {
-    SectionCard("Réception") {
-        SwitchRow("Gain automatique", null, s.autoGain, vm::setAutoGain)
+    SectionCard("Reception") {
+        SwitchRow("Automatic gain", null, s.autoGain, vm::setAutoGain)
         AnimatedVisibility(!s.autoGain) {
             Column {
-                Text("Gain : %.0f dB".format(s.gainDb))
+                Text("Gain: %.0f dB".format(s.gainDb))
                 Slider(value = s.gainDb, onValueChange = vm::setGainDb, valueRange = 0f..49.6f)
             }
         }
         if (mode == SdrMode.AM) {
-            SwitchRow("Échantillonnage direct", "Clé V3 seulement ; inutile sur V4/V4L", s.directSampling, vm::setDirectSampling)
+            SwitchRow("Direct sampling", "V3 key only; not needed on V4/V4L", s.directSampling, vm::setDirectSampling)
         }
     }
 }
@@ -629,7 +629,7 @@ private fun DabTab(vm: RadioViewModel) {
     val s by vm.sdr.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val keys = favorites.map { it.key }.toSet()
-    val byEnsemble = d.stations.groupBy { "${it.ensemble} · canal ${it.channel}" }
+    val byEnsemble = d.stations.groupBy { "${it.ensemble} · channel ${it.channel}" }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -643,7 +643,7 @@ private fun DabTab(vm: RadioViewModel) {
                         ) {
                             Icon(if (d.scanning) RadioIcons.Stop else RadioIcons.Search, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (d.scanning) "Arrêter la recherche" else "Rechercher les stations")
+                            Text(if (d.scanning) "Stop scanning" else "Scan for stations")
                         }
                         if (d.connecting) LoadingIndicator(Modifier.size(40.dp))
                     }
@@ -660,8 +660,8 @@ private fun DabTab(vm: RadioViewModel) {
                     d.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (d.stations.isEmpty() && !d.scanning) {
                         Text(
-                            "Aucune station : lance une recherche (environ 2 min, la clé balaie les 41 canaux de la bande III). " +
-                                "Antenne verticale, brins de 35–40 cm, près d'une fenêtre.",
+                            "No station yet: start a scan (about 2 min, the key sweeps the 41 Band III channels). " +
+                                "Vertical antenna, 35–40 cm elements, near a window.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -705,8 +705,8 @@ private fun DabTab(vm: RadioViewModel) {
 private fun DabStatusLine(d: DabState) {
     val st = d.status ?: return
     val parts = listOfNotNull(
-        "Canal ${st.channel}",
-        if (st.synced) "synchro" else "pas de signal",
+        "Channel ${st.channel}",
+        if (st.synced) "synced" else "no signal",
         if (st.synced) "SNR %.0f dB".format(st.snrDb) else null,
         if (st.synced) "FIC ${st.ficQuality} %" else null,
         st.ensemble?.label,

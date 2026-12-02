@@ -1,5 +1,6 @@
 package io.github.usernamealreadytakensht.radio
 
+import java.util.Locale
 import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
@@ -32,7 +33,7 @@ import kotlin.math.roundToInt
 
 data class WebState(
     val query: String = "",
-    val franceOnly: Boolean = true,
+    val countryOnly: Boolean = true,
     val loading: Boolean = false,
     val stations: List<Station> = emptyList(),
     val error: String? = null,
@@ -42,9 +43,9 @@ enum class SdrSource { LOCAL, NETWORK }
 
 /** AM channel filter: half-bandwidth in Hz. */
 enum class AmBandwidth(val hz: Double, val label: String) {
-    NARROW(3_000.0, "Étroite"),
-    NORMAL(5_000.0, "Normale"),
-    WIDE(8_000.0, "Large"),
+    NARROW(3_000.0, "Narrow"),
+    NORMAL(5_000.0, "Normal"),
+    WIDE(8_000.0, "Wide"),
 }
 
 data class SdrState(
@@ -155,8 +156,8 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setQuery(query: String) = _web.update { it.copy(query = query) }
 
-    fun setFranceOnly(on: Boolean) {
-        _web.update { it.copy(franceOnly = on) }
+    fun setCountryOnly(on: Boolean) {
+        _web.update { it.copy(countryOnly = on) }
         search()
     }
 
@@ -166,12 +167,12 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         searchJob = viewModelScope.launch {
             _web.update { it.copy(loading = true, error = null) }
             try {
-                val stations = RadioBrowser.search(s.query, if (s.franceOnly) "FR" else null)
+                val stations = RadioBrowser.search(s.query, if (s.countryOnly) Locale.getDefault().country.ifEmpty { null } else null)
                 _web.update { it.copy(loading = false, stations = stations) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _web.update { it.copy(loading = false, error = "Annuaire injoignable : ${e.message}") }
+                _web.update { it.copy(loading = false, error = "Station directory unreachable: ${e.message}") }
             }
         }
     }
@@ -196,7 +197,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         if (s.source == SdrSource.NETWORK) {
             val port = s.port.toIntOrNull()
             if (s.host.isEmpty() || port == null || port !in 1..65535) {
-                fail("Adresse ou port du serveur rtl_tcp invalide")
+                fail("Invalid rtl_tcp server address or port")
             } else {
                 start(s.host, port)
             }
@@ -221,7 +222,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         val d = _dab.value
         val text = when {
             s.activeMode != null -> "${s.activeMode.name} ${formatFrequency(s.activeMode, s.frequency(s.activeMode))}"
-            d.scanning -> "DAB+ : recherche des stations"
+            d.scanning -> "DAB+: scanning for stations"
             d.playing != null -> "DAB+ ${d.playing.label}"
             else -> null
         }
@@ -403,7 +404,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     /** Tries every Band III channel and keeps the services found. */
     fun scanDab() {
         scanJob?.cancel()
-        _dab.update { it.copy(scanning = true, playing = null, scanProgress = "Connexion…", error = null, connecting = true) }
+        _dab.update { it.copy(scanning = true, playing = null, scanProgress = "Connecting…", error = null, connecting = true) }
         startDab(DAB_CHANNELS.first(), null) {
             scanJob = viewModelScope.launch { runScan() }
         }
@@ -417,7 +418,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                 if (!dab.running) return
                 _dab.update {
                     it.copy(
-                        scanProgress = "Canal ${channel.name} (${index + 1}/${DAB_CHANNELS.size}) · ${found.size} stations",
+                        scanProgress = "Channel ${channel.name} (${index + 1}/${DAB_CHANNELS.size}) · ${found.size} stations",
                         scanFraction = index.toFloat() / DAB_CHANNELS.size,
                     )
                 }
@@ -442,7 +443,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             if (found.isEmpty()) {
                 // Keep the stations of an earlier scan: maybe the antenna was just badly placed.
                 _dab.update {
-                    it.copy(error = "Aucune station DAB+ trouvée. Vérifie l'antenne (verticale, près d'une fenêtre) ou monte le gain.")
+                    it.copy(error = "No DAB+ station found. Check the antenna (vertical, near a window) or raise the gain.")
                 }
             } else {
                 storage.saveDabStations(found)

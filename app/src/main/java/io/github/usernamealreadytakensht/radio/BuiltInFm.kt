@@ -31,7 +31,7 @@ object BuiltInFm {
         val pm = context.packageManager
         for (p in PACKAGES) {
             val intent = pm.getLaunchIntentForPackage(p) ?: continue
-            val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrDefault("Radio FM")
+            val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrDefault("FM Radio")
             return App(label, intent)
         }
         // Otherwise any launcher app named like an FM radio, other than this one.

@@ -127,7 +127,7 @@ class SdrReceiver(private val listener: Listener) {
                 }
             }
         } catch (e: Exception) {
-            if (s.active) error = e.message ?: e.javaClass.simpleName
+            if (s.active) error = describeReceiverError(e)
         } finally {
             s.client = null
             track?.run {

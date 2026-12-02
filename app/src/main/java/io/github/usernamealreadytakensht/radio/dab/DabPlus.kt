@@ -140,7 +140,7 @@ data class AacConfig(val dac48: Boolean, val sbr: Boolean, val stereo: Boolean, 
 
     val description: String
         get() = (if (ps) "HE-AAC v2" else if (sbr) "HE-AAC" else "AAC-LC") +
-            " · ${outputRate / 1000} kHz · ${if (outputChannels == 2) "stéréo" else "mono"}"
+            " · ${outputRate / 1000} kHz · ${if (outputChannels == 2) "stereo" else "mono"}"
 
     /** AudioSpecificConfig, explicit SBR/PS signalling, 960-sample frames (GASpecificConfig). */
     fun audioSpecificConfig(): ByteArray {

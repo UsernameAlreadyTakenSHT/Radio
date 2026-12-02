@@ -3,6 +3,7 @@ package io.github.usernamealreadytakensht.radio.dab
 import android.os.SystemClock
 import io.github.usernamealreadytakensht.radio.sdr.Gain
 import io.github.usernamealreadytakensht.radio.sdr.RtlTcpClient
+import io.github.usernamealreadytakensht.radio.sdr.describeReceiverError
 import java.util.concurrent.atomic.AtomicReference
 
 /** What the DAB+ receiver hears, reported a few times per second. */
@@ -154,7 +155,7 @@ class DabReceiver(private val listener: Listener) {
                 }
             }
         } catch (e: Exception) {
-            if (s.active) error = e.message ?: e.javaClass.simpleName
+            if (s.active) error = describeReceiverError(e)
         } finally {
             s.client = null
             player?.release()

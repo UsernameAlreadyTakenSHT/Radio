@@ -3,11 +3,29 @@ package io.github.usernamealreadytakensht.radio.sdr
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.IOException
 import java.io.OutputStream
+import java.net.ConnectException
 import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
 import java.net.Socket
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.nio.ByteBuffer
+
+/** A failure already worded for the user. */
+class RtlTcpException(message: String) : IOException(message)
+
+/** What to show when a receiver stops on [e]: the rtl_tcp failures in plain words. */
+fun describeReceiverError(e: Exception): String = when (e) {
+    is RtlTcpException -> e.message!!
+    is EOFException -> "The rtl_tcp server closed the connection"
+    is SocketTimeoutException -> "No data from the key for 5 s"
+    is SocketException -> "Lost the connection to rtl_tcp"
+    else -> e.message ?: e.javaClass.simpleName
+}
 
 /**
  * Client for the rtl_tcp protocol, served by rtl_tcp on a PC or by the Android "RTL-SDR driver"
@@ -36,15 +54,35 @@ class RtlTcpClient(private val host: String, private val port: Int) : Closeable 
 
     fun connect(timeoutMs: Int = 4000) {
         socket.receiveBufferSize = 1 shl 20
-        socket.connect(InetSocketAddress(host, port), timeoutMs)
+        try {
+            socket.connect(InetSocketAddress(host, port), timeoutMs)
+        } catch (e: IOException) {
+            throw RtlTcpException(connectFailure(e, timeoutMs))
+        }
         socket.tcpNoDelay = true
         socket.soTimeout = 5000
         input = DataInputStream(BufferedInputStream(socket.getInputStream(), 1 shl 16))
         output = socket.getOutputStream()
         val header = ByteArray(12)
         input.readFully(header)
-        if (String(header, 0, 4, Charsets.US_ASCII) != "RTL0") throw IOException("Ce serveur ne parle pas rtl_tcp")
+        if (String(header, 0, 4, Charsets.US_ASCII) != "RTL0") throw RtlTcpException("$host:$port does not speak rtl_tcp")
         tunerType = ByteBuffer.wrap(header, 4, 4).int
+    }
+
+    /** The phone's own driver app listens on the loopback address; a PC is anything else. */
+    private val local get() = host == "127.0.0.1" || host == "localhost"
+
+    private fun connectFailure(e: IOException, timeoutMs: Int): String {
+        val where = "$host:$port"
+        val hint = if (local) "start the \"RTL-SDR driver\" app with the key plugged in"
+        else "check the address, and that rtl_tcp runs on that machine"
+        return when (e) {
+            is SocketTimeoutException -> "No answer from $where in ${timeoutMs / 1000} s: $hint"
+            is ConnectException -> "$where refused the connection: $hint"
+            is UnknownHostException -> "Unknown address: $host"
+            is NoRouteToHostException -> "$host cannot be reached from this network"
+            else -> "Could not connect to $where: $hint"
+        }
     }
 
     fun readFully(buf: ByteArray) = input.readFully(buf)

@@ -20,5 +20,5 @@ object RtlSdrDriver {
 
     fun errorMessage(data: Intent?): String =
         data?.getStringExtra("detailed_exception_message")
-            ?: "Le pilote n'a pas pu ouvrir la clé (branchée ? autorisation USB accordée ?)"
+            ?: "The driver could not open the key (is it plugged in, and USB access granted?)"
 }

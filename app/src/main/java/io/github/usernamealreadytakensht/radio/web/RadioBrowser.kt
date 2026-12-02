@@ -36,7 +36,7 @@ object RadioBrowser {
         val conn = URL("$BASE/stations/search?$params").openConnection() as HttpURLConnection
         conn.connectTimeout = 8000
         conn.readTimeout = 8000
-        conn.setRequestProperty("User-Agent", "RadioEbauche/0.1")
+        conn.setRequestProperty("User-Agent", "Radio/0.1.0")
         try {
             parse(JSONArray(conn.inputStream.bufferedReader().use { it.readText() }))
         } finally {

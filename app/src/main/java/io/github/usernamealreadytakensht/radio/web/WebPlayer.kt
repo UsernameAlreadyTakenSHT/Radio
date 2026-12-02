@@ -37,7 +37,7 @@ class WebPlayer(private val context: Context) {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    _nowPlaying.update { it?.copy(error = "Flux illisible (${error.errorCodeName})") }
+                    _nowPlaying.update { it?.copy(error = "Unplayable stream (${error.errorCodeName})") }
                 }
             })
         }
