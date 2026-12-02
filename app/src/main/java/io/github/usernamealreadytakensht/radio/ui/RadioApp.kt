@@ -117,9 +117,9 @@ private data class Dest(val label: String, val icon: ImageVector)
 
 private val TABS = listOf(
     Dest("Webradio", RadioIcons.Web),
+    Dest("DAB+", RadioIcons.Antenna),
     Dest("FM", RadioIcons.Radio),
     Dest("AM", RadioIcons.Waves),
-    Dest("DAB+", RadioIcons.Antenna),
     Dest("Settings", RadioIcons.Tune),
 )
 
@@ -180,9 +180,9 @@ fun RadioApp() {
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
                 0 -> WebTab(vm)
-                1 -> SdrTab(vm, SdrMode.FM)
-                2 -> SdrTab(vm, SdrMode.AM)
-                3 -> DabTab(vm)
+                1 -> DabTab(vm)
+                2 -> SdrTab(vm, SdrMode.FM)
+                3 -> SdrTab(vm, SdrMode.AM)
                 else -> SettingsTab(vm)
             }
         }

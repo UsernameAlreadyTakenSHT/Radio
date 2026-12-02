@@ -5,6 +5,9 @@
 ### Added
 - **Webradio**: an optional HTTP or SOCKS5 proxy (Settings, "Webradio" card) for the station directory, the streams and the logos; with SOCKS5 the names are resolved by the proxy, so it works with Tor (Orbot). The RTL-SDR key is always reached directly. No user name or password.
 
+### Changed
+- The tabs are in the order Webradio, DAB+, FM, AM.
+
 ## v0.1.2 — 2026-12-02
 
 Tried on an emulator this time: webradio, the Settings page, the DAB scan, DAB+ and classic DAB on a synthetic multiplex, the media controls. FM, AM and DAB still wait for their first real RTL-SDR key.
