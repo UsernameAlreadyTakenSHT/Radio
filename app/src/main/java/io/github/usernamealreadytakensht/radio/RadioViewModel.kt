@@ -93,6 +93,12 @@ data class DabState(
 class RadioViewModel(app: Application) : AndroidViewModel(app) {
     private val storage = Storage(app)
 
+    /** A call, another player or unplugged headphones stop FM, AM and DAB+. */
+    private val focus = AudioFocus(app) {
+        stopSdr()
+        stopDab()
+    }
+
     // ---- Favourites ----
 
     private val _favorites = MutableStateFlow(storage.loadFavorites())
@@ -237,6 +243,8 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             else -> null
         }
         ListeningService.update(getApplication(), text)
+        // Not while scanning: a scan plays nothing.
+        focus.setActive(s.activeMode != null || d.playing != null)
     }
 
     // ---- FM / AM ----
@@ -527,6 +535,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         dab.stop()
         webPlayer.release()
         ListeningService.update(getApplication(), null)
+        focus.setActive(false)
     }
 
     private companion object {
