@@ -106,6 +106,7 @@ import io.github.usernamealreadytakensht.radio.dialBand
 import io.github.usernamealreadytakensht.radio.tuningBand
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
+import io.github.usernamealreadytakensht.radio.web.ProxyType
 import io.github.usernamealreadytakensht.radio.web.RadioBrowser
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -735,6 +736,30 @@ private fun SettingsTab(vm: RadioController) {
         SourceCard(s, vm)
         SectionCard("Webradio") {
             SwitchRow("Station logos", "Fetched from each station's own website", web.logos, vm::setLogos)
+            Text("Proxy", style = MaterialTheme.typography.titleSmall)
+            ChoiceGroup(ProxyType.entries, web.proxy.type, { it.label }, vm::setProxyType)
+            if (web.proxy.type != ProxyType.NONE) {
+                Row {
+                    OutlinedTextField(
+                        value = web.proxy.host, onValueChange = vm::setProxyHost, label = { Text("Address") },
+                        singleLine = true, modifier = Modifier.weight(1f),
+                        isError = web.proxy.host.isBlank(),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedTextField(
+                        value = web.proxy.port, onValueChange = vm::setProxyPort, label = { Text("Port") },
+                        singleLine = true, modifier = Modifier.width(100.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = web.proxy.toProxy() == null && web.proxy.host.isNotBlank(),
+                    )
+                }
+            }
+            Text(
+                "For the station directory, the streams and the logos. The RTL-SDR key is always reached directly. " +
+                    "No user name or password.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         SectionCard("FM") {
             SwitchRow("RDS", "Station name and text, when the station sends them", s.rds, vm::setRds)

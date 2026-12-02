@@ -1,6 +1,7 @@
 package io.github.usernamealreadytakensht.radio.web
 
 import android.content.Intent
+import io.github.usernamealreadytakensht.radio.Storage
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
@@ -33,6 +34,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        // The service can start before the screen: the proxy must be in place for the streams.
+        WebProxy.install(Storage(this).loadProxy())
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()

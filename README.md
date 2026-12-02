@@ -18,7 +18,7 @@ Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and 
 
 ## Features
 
-- **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, filters (genre, country, language, quality, sort order), station logos, background playback (Media3), current track title, reconnection when the stream drops.
+- **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, filters (genre, country, language, quality, sort order), station logos, background playback (Media3), current track title, reconnection when the stream drops, optional HTTP or SOCKS5 proxy.
 - **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis (75 µs in the Americas), automatic seek ⏮ ⏭, RDS station name and text, scan of the band.
 - **AM**: medium wave on the 9 kHz grid (10 kHz in the Americas), shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
 - **DAB+ and classic DAB**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP and UEP protection, dynamic label (title, artist). DAB+: superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Classic DAB: MPEG Layer II audio at 48 or 24 kHz, decoded in Kotlin. Scan of the 41 Band III channels.

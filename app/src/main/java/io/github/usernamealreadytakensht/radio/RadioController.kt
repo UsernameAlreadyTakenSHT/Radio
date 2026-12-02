@@ -19,9 +19,12 @@ import io.github.usernamealreadytakensht.radio.sdr.SdrReceiver
 import io.github.usernamealreadytakensht.radio.ui.formatFrequency
 import io.github.usernamealreadytakensht.radio.web.RadioBrowser
 import io.github.usernamealreadytakensht.radio.web.Country
+import io.github.usernamealreadytakensht.radio.web.ProxyConfig
+import io.github.usernamealreadytakensht.radio.web.ProxyType
 import io.github.usernamealreadytakensht.radio.web.Station
 import io.github.usernamealreadytakensht.radio.web.StationFilters
 import io.github.usernamealreadytakensht.radio.web.StationOrder
+import io.github.usernamealreadytakensht.radio.web.WebProxy
 import io.github.usernamealreadytakensht.radio.web.WebPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +60,8 @@ data class WebState(
     val countries: List<Country> = emptyList(),
     val languages: List<String> = emptyList(),
     val listsLoading: Boolean = false,
+    /** Where web traffic goes through, see [WebProxy]. */
+    val proxy: ProxyConfig = ProxyConfig(),
     /** Genre to browse, one of [RadioBrowser.GENRES], or null for all. */
     val genre: String? = null,
     /** Show the stations' logos, fetched from their own sites. */
@@ -229,7 +234,7 @@ class RadioController private constructor(private val app: Application) {
 
     // ---- Webradio ----
 
-    private val _web = MutableStateFlow(storage.loadWebFilters(WebState(logos = storage.logos)))
+    private val _web = MutableStateFlow(storage.loadWebFilters(WebState(logos = storage.logos, proxy = storage.loadProxy())))
     val web = _web.asStateFlow()
 
     private val webPlayer = WebPlayer(app)
@@ -238,6 +243,8 @@ class RadioController private constructor(private val app: Application) {
     private var searchJob: Job? = null
 
     init {
+        // Before the first connection.
+        WebProxy.install(_web.value.proxy)
         search()
         scope.launch {
             ListeningService.commands.collect {
@@ -258,6 +265,23 @@ class RadioController private constructor(private val app: Application) {
     fun setLogos(on: Boolean) {
         storage.logos = on
         _web.update { it.copy(logos = on) }
+    }
+
+    /** Another kind of proxy: its usual port comes with it, unless one was typed. */
+    fun setProxyType(type: ProxyType) = setProxy {
+        val usual = ProxyType.entries.any { t -> t.defaultPort.toString() == it.port }
+        it.copy(type = type, port = if ((it.port.isEmpty() || usual) && type != ProxyType.NONE) type.defaultPort.toString() else it.port)
+    }
+
+    fun setProxyHost(host: String) = setProxy { it.copy(host = host.trim()) }
+
+    fun setProxyPort(port: String) = setProxy { it.copy(port = port.filter(Char::isDigit).take(5)) }
+
+    /** Applies to the connections made from now on; the list is not fetched again at each key typed. */
+    private fun setProxy(change: (ProxyConfig) -> ProxyConfig) {
+        val proxy = _web.updateAndGet { it.copy(proxy = change(it.proxy)) }.proxy
+        storage.saveProxy(proxy)
+        WebProxy.config = proxy
     }
 
     fun setCountryOnly(on: Boolean) = filter { it.copy(countryOnly = on) }
@@ -313,7 +337,8 @@ class RadioController private constructor(private val app: Application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _web.update { it.copy(loading = false, error = "Station directory unreachable: ${e.message}") }
+                val through = if (WebProxy.active) " through the proxy" else ""
+                _web.update { it.copy(loading = false, error = "Station directory unreachable$through: ${e.message}") }
             }
         }
     }

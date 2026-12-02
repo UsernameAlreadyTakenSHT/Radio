@@ -3,6 +3,8 @@ package io.github.usernamealreadytakensht.radio
 import android.content.Context
 import io.github.usernamealreadytakensht.radio.dab.DabStation
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
+import io.github.usernamealreadytakensht.radio.web.ProxyConfig
+import io.github.usernamealreadytakensht.radio.web.ProxyType
 import io.github.usernamealreadytakensht.radio.web.Station
 import io.github.usernamealreadytakensht.radio.web.StationOrder
 import org.json.JSONArray
@@ -79,6 +81,17 @@ class Storage(context: Context) {
     var logos: Boolean
         get() = prefs.getBoolean("logos", true)
         set(value) = prefs.edit().putBoolean("logos", value).apply()
+
+    /** The proxy for web traffic. */
+    fun loadProxy() = ProxyConfig(
+        type = ProxyType.entries.firstOrNull { it.name == prefs.getString("proxyType", null) } ?: ProxyType.NONE,
+        host = prefs.getString("proxyHost", "") ?: "",
+        port = prefs.getString("proxyPort", "") ?: "",
+    )
+
+    fun saveProxy(p: ProxyConfig) {
+        prefs.edit().putString("proxyType", p.type.name).putString("proxyHost", p.host).putString("proxyPort", p.port).apply()
+    }
 
     /** The webradio filters; the country is kept only when it is not the phone's. */
     fun loadWebFilters(d: WebState): WebState = d.copy(

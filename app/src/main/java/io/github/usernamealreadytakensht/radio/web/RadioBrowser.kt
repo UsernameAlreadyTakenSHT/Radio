@@ -58,6 +58,8 @@ object RadioBrowser {
 
     /** The project publishes its servers as the addresses of all.api.radio-browser.info. */
     private fun lookUpServers(): List<String> {
+        // The lookup is a DNS query, which would not go through a proxy.
+        if (WebProxy.active) return KNOWN
         val listed = runCatching {
             InetAddress.getAllByName("all.api.radio-browser.info")
                 .map { it.canonicalHostName }
