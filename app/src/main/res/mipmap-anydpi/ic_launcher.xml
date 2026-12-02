@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7.x has no adaptive icons: the same two layers, stacked, cropped to the 72dp middle. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_background" android:left="-18dp" android:top="-18dp" android:right="-18dp" android:bottom="-18dp" />
+    <item android:drawable="@drawable/ic_launcher_foreground" android:left="-18dp" android:top="-18dp" android:right="-18dp" android:bottom="-18dp" />
+</layer-list>
