@@ -202,6 +202,9 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                 start(s.host, port)
             }
         } else {
+            // The driver serves one client: let go of the key before asking it to start again.
+            receiver.stop()
+            dab.stop()
             pendingStart = start
             pendingFail = fail
             _driverRequest.value = true
@@ -214,7 +217,14 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         val fail = pendingFail
         pendingStart = null
         pendingFail = null
-        if (error == null) start?.invoke(RtlSdrDriver.HOST, RtlSdrDriver.PORT) else fail?.invoke(error)
+        if (error == null) {
+            start?.invoke(RtlSdrDriver.HOST, RtlSdrDriver.PORT)
+        } else {
+            // Nothing receives any more: what the screen shows must say so.
+            stopSdr()
+            stopDab()
+            fail?.invoke(error)
+        }
     }
 
     private fun updateNotification() {
