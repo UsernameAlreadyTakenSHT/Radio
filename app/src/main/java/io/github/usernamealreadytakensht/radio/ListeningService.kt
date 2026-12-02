@@ -23,10 +23,17 @@ class ListeningService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopRequests.tryEmit(Unit)
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopRequests.tryEmit(Unit)
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            // Only stops if no newer start is waiting behind this one.
+            ACTION_END -> {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
         }
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: getString(R.string.app_name)
         val notification = notification(text)
@@ -66,19 +73,33 @@ class ListeningService : Service() {
         private const val CHANNEL = "listening"
         private const val EXTRA_TEXT = "text"
         private const val ACTION_STOP = "stop"
+        private const val ACTION_END = "end"
+
+        /** True between a start request and the request to end. */
+        private var wanted = false
 
         private val stopRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
         /** Emits when the notification's Stop button is pressed. */
         val stops: SharedFlow<Unit> = stopRequests
 
-        /** Shows [text] in the notification, or stops the service when null. */
+        /**
+         * Shows [text] in the notification, or ends the service when null.
+         *
+         * Ending goes through a start command too. Android kills the app when a service asked
+         * with startForegroundService is stopped before its onStartCommand has run, which
+         * stopService does when the receiver fails within milliseconds (connection refused).
+         * Commands are delivered in order, so the "end" always comes after the notification.
+         */
+        @Synchronized
         fun update(context: Context, text: String?) {
             val intent = Intent(context, ListeningService::class.java)
-            if (text == null) {
-                context.stopService(intent)
-            } else {
+            if (text != null) {
+                wanted = true
                 runCatching { ContextCompat.startForegroundService(context, intent.putExtra(EXTRA_TEXT, text)) }
+            } else if (wanted) {
+                wanted = false
+                runCatching { context.startService(intent.setAction(ACTION_END)) }
             }
         }
     }
