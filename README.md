@@ -16,8 +16,8 @@ Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and 
 ## Features
 
 - **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, background playback (Media3), current track title.
-- **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis, automatic seek ⏮ ⏭.
-- **AM**: medium wave on the 9 kHz grid, shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
+- **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis (75 µs in the Americas), automatic seek ⏮ ⏭.
+- **AM**: medium wave on the 9 kHz grid (10 kHz in the Americas), shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
 - **DAB+**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP, superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Scan of the 41 Band III channels.
 - **Phone's own FM tuner**: on phones that have one, a button opens the maker's FM app (Android offers no public API to drive it).
 

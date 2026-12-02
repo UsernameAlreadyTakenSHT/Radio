@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Frequencies, gain, Bias-T and the AM options are kept between launches.
+- In the Americas, medium wave uses the 10 kHz grid (530–1700 kHz) and FM the 75 µs de-emphasis, from the phone's country.
+- FM, AM and DAB+ stop for a phone call, another player or unplugged headphones.
+- The station directory is looked up among the project's servers instead of a single fixed one.
+
+### Fixed
+- A crash when the key or the `rtl_tcp` server refused the connection at once.
+- A webradio still playing after the screen was rebuilt had no stop button and kept playing over FM, AM or DAB+.
+- On shortwave, the + and − buttons and the seek jumped to medium wave; they now move by 5 kHz.
+- On Android 7 to 11, Back stopped FM, AM and DAB+.
+- The seek stopped on the edge of a station instead of its frequency.
+- DAB+: a scan could list an ensemble a second time on the next channel; a scan stopped half-way lost what it had found; a dropout was followed by about 2 s of extra silence; the sound stayed off after a decoder error; accented capitals in station names came out as spaces.
+- The Bias-T switch did nothing while a DAB+ station played; it now applies at once everywhere.
+- With the key on the phone, changing a setting while listening asked the driver app for the key without releasing it first.
+- The sleep timer's minutes did not count down on screen with a webradio.
+
 ## v0.1.0 — 2026-12-02
 
 First test version. FM, AM and DAB+ have not been tried on a real signal yet (DAB+ only on a synthetic multiplex): expect bugs, and please report what you run into.
