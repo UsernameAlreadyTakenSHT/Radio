@@ -41,6 +41,7 @@ class SdrReceiver(private val listener: Listener) {
         @Volatile var rds: Boolean,
         frequencyHz: Long,
         gain: Gain,
+        ppm: Int,
     ) {
         @Volatile var active = true
         @Volatile var muted = false
@@ -48,6 +49,9 @@ class SdrReceiver(private val listener: Listener) {
         val pendingFrequency = AtomicLong(frequencyHz)
         val pendingGain = AtomicReference<Gain?>(gain)
         val pendingBiasTee = AtomicReference<Boolean?>(null)
+
+        /** Always sent once: an rtl_tcp server keeps the correction of its previous client. */
+        val pendingPpm = AtomicReference<Int?>(ppm)
     }
 
     @Volatile private var session: Session? = null
@@ -62,9 +66,10 @@ class SdrReceiver(private val listener: Listener) {
         amBandwidthHz: Double,
         biasTee: Boolean,
         rds: Boolean,
+        ppm: Int,
     ) {
         stop()
-        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain)
+        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain, ppm)
         session = s
         Thread({ run(s) }, "sdr-$mode").apply {
             priority = Thread.MAX_PRIORITY
@@ -88,6 +93,11 @@ class SdrReceiver(private val listener: Listener) {
     /** Turns the reading of the station name and text on or off (FM). */
     fun setRds(on: Boolean) {
         session?.rds = on
+    }
+
+    /** Correction of the key's crystal, in parts per million. */
+    fun setPpm(ppm: Int) {
+        session?.pendingPpm?.set(ppm)
     }
 
     fun setBiasTee(on: Boolean) {
@@ -148,6 +158,7 @@ class SdrReceiver(private val listener: Listener) {
                         g.tenthsDb?.let(c::setGain)
                     }
                     s.pendingBiasTee.getAndSet(null)?.let(c::setBiasTee)
+                    s.pendingPpm.getAndSet(null)?.let(c::setFrequencyCorrection)
 
                     c.readFully(raw)
                     phase = convertShiftQuarter(raw, BLOCK, i, q, phase)

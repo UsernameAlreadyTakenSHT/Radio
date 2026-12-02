@@ -33,21 +33,24 @@ class DabReceiver(private val listener: Listener) {
 
     private data class Target(val channel: DabChannel, val sid: Int?)
 
-    private class Session(val host: String, val port: Int, target: Target, gain: Gain, val biasTee: Boolean) {
+    private class Session(val host: String, val port: Int, target: Target, gain: Gain, val biasTee: Boolean, ppm: Int) {
         @Volatile var active = true
         @Volatile var client: RtlTcpClient? = null
         val pendingTarget = AtomicReference<Target?>(target)
         val pendingGain = AtomicReference<Gain?>(gain)
         val pendingBiasTee = AtomicReference<Boolean?>(null)
+
+        /** Always sent once: an rtl_tcp server keeps the correction of its previous client. */
+        val pendingPpm = AtomicReference<Int?>(ppm)
     }
 
     @Volatile private var session: Session? = null
 
     val running get() = session != null
 
-    fun start(host: String, port: Int, channel: DabChannel, sid: Int?, gain: Gain, biasTee: Boolean) {
+    fun start(host: String, port: Int, channel: DabChannel, sid: Int?, gain: Gain, biasTee: Boolean, ppm: Int) {
         stop()
-        val s = Session(host, port, Target(channel, sid), gain, biasTee)
+        val s = Session(host, port, Target(channel, sid), gain, biasTee, ppm)
         session = s
         Thread({ run(s) }, "dab").apply {
             priority = Thread.MAX_PRIORITY
@@ -62,6 +65,11 @@ class DabReceiver(private val listener: Listener) {
 
     fun setGain(gain: Gain) {
         session?.pendingGain?.set(gain)
+    }
+
+    /** Correction of the key's crystal, in parts per million. */
+    fun setPpm(ppm: Int) {
+        session?.pendingPpm?.set(ppm)
     }
 
     fun setBiasTee(on: Boolean) {
@@ -140,6 +148,7 @@ class DabReceiver(private val listener: Listener) {
                         g.tenthsDb?.let(c::setGain)
                     }
                     s.pendingBiasTee.getAndSet(null)?.let(c::setBiasTee)
+                    s.pendingPpm.getAndSet(null)?.let(c::setFrequencyCorrection)
 
                     c.readFully(raw)
                     for (n in 0 until BLOCK) {

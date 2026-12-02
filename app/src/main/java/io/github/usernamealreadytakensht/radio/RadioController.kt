@@ -69,6 +69,8 @@ data class SdrState(
     /** 4.5 V on the antenna socket, for active antennas only. */
     val biasTee: Boolean = false,
     val region: RegionChoice = RegionChoice.AUTO,
+    /** Correction of the key's crystal, in parts per million. */
+    val ppm: Int = 0,
     /** Read the station name and text in FM. */
     val rds: Boolean = true,
     /** What RDS says about the FM station being received. */
@@ -364,6 +366,13 @@ class RadioController private constructor(private val app: Application) {
         restartIfActive(SdrMode.AM)
     }
 
+    fun setPpm(ppm: Int) {
+        _sdr.update { it.copy(ppm = ppm) }
+        saveSettings()
+        receiver.setPpm(ppm)
+        dab.setPpm(ppm)
+    }
+
     fun setRds(on: Boolean) {
         _sdr.update { it.copy(rds = on, rdsInfo = null) }
         saveSettings()
@@ -401,7 +410,7 @@ class RadioController private constructor(private val app: Application) {
         val s = _sdr.updateAndGet {
             it.copy(activeMode = mode, connecting = true, tuner = null, signalDb = null, stereo = false, rdsInfo = null, error = null)
         }
-        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee, s.rds)
+        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee, s.rds, s.ppm)
         updateNotification()
     }
 
@@ -610,7 +619,7 @@ class RadioController private constructor(private val app: Application) {
             webPlayer.stop()
             stopSdr()
             val s = _sdr.value
-            dab.start(host, port, channel, sid, s.gain, s.biasTee)
+            dab.start(host, port, channel, sid, s.gain, s.biasTee, s.ppm)
             then?.invoke()
             updateNotification()
         }) { error ->

@@ -101,6 +101,7 @@ import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private data class Dest(val label: String, val icon: ImageVector)
@@ -697,6 +698,19 @@ private fun SettingsTab(vm: RadioController) {
         }
         SectionCard("Shortwave") {
             SwitchRow("Direct sampling", "V3 key only; not needed on V4/V4L", s.directSampling, vm::setDirectSampling)
+        }
+        SectionCard("Frequency correction") {
+            Text(String.format(Locale.US, "%+d ppm", s.ppm))
+            Slider(
+                value = s.ppm.toFloat(),
+                onValueChange = { vm.setPpm(it.roundToInt()) },
+                valueRange = -100f..100f,
+            )
+            Text(
+                "For a key that receives a little off frequency. Leave 0 for an RTL-SDR Blog V3 or V4, " +
+                    "whose crystal is accurate.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         SectionCard("Region") {
             ChoiceGroup(RegionChoice.entries, s.region, { it.label }, vm::setRegion)
