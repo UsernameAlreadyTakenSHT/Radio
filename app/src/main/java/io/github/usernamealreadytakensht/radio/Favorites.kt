@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.usernamealreadytakensht.radio.dab.DabStation
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import io.github.usernamealreadytakensht.radio.web.ProxyConfig
+import io.github.usernamealreadytakensht.radio.web.ProxyServer
 import io.github.usernamealreadytakensht.radio.web.ProxyType
 import io.github.usernamealreadytakensht.radio.web.Station
 import io.github.usernamealreadytakensht.radio.web.StationOrder
@@ -119,14 +120,27 @@ class Storage(context: Context) {
         set(value) = prefs.edit().putBoolean("slideshow", value).apply()
 
     /** The proxy for web traffic. */
-    fun loadProxy() = ProxyConfig(
-        type = ProxyType.entries.firstOrNull { it.name == prefs.getString("proxyType", null) } ?: ProxyType.NONE,
-        host = prefs.getString("proxyHost", "") ?: "",
-        port = prefs.getString("proxyPort", "") ?: "",
-    )
+    fun loadProxy(): ProxyConfig {
+        val type = ProxyType.entries.firstOrNull { it.name == prefs.getString("proxyType", null) } ?: ProxyType.NONE
+        fun list(key: String) = prefs.getString(key, null)?.lines()?.filter { it.isNotEmpty() }
+            ?.map { line -> ProxyServer(line.substringBefore('\t'), line.substringAfter('\t', "")) }
+        val http = list("proxyHttp")
+        val socks = list("proxySocks")
+        // Before several proxies could be set: one address, of the kind chosen.
+        val single = ProxyServer(prefs.getString("proxyHost", "") ?: "", prefs.getString("proxyPort", "") ?: "")
+            .takeIf { http == null && socks == null && it.host.isNotEmpty() }
+        return ProxyConfig(
+            type = type,
+            http = http ?: listOfNotNull(single.takeIf { type == ProxyType.HTTP }),
+            socks = socks ?: listOfNotNull(single.takeIf { type == ProxyType.SOCKS }),
+            direct = prefs.getBoolean("proxyDirect", false),
+        )
+    }
 
     fun saveProxy(p: ProxyConfig) {
-        prefs.edit().putString("proxyType", p.type.name).putString("proxyHost", p.host).putString("proxyPort", p.port).apply()
+        fun lines(servers: List<ProxyServer>) = servers.joinToString("\n") { "${it.host}\t${it.port}" }
+        prefs.edit().putString("proxyType", p.type.name).putString("proxyHttp", lines(p.http)).putString("proxySocks", lines(p.socks))
+            .putBoolean("proxyDirect", p.direct).apply()
     }
 
     /** The webradio filters; the country is kept only when it is not the phone's. */

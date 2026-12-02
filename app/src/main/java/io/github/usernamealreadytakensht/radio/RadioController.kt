@@ -22,6 +22,7 @@ import io.github.usernamealreadytakensht.radio.ui.formatFrequency
 import io.github.usernamealreadytakensht.radio.web.RadioBrowser
 import io.github.usernamealreadytakensht.radio.web.Country
 import io.github.usernamealreadytakensht.radio.web.ProxyConfig
+import io.github.usernamealreadytakensht.radio.web.ProxyServer
 import io.github.usernamealreadytakensht.radio.web.ProxyType
 import io.github.usernamealreadytakensht.radio.web.Station
 import io.github.usernamealreadytakensht.radio.web.StationFilters
@@ -301,7 +302,7 @@ class RadioController private constructor(private val app: Application) {
         // The system forgets its alarms when the app is updated.
         rescheduleAlarm()
         // Before the first connection.
-        WebProxy.install(_web.value.proxy)
+        WebProxy.config = _web.value.proxy
         WebCache.init(app.cacheDir)
         search()
         scope.launch {
@@ -341,15 +342,32 @@ class RadioController private constructor(private val app: Application) {
         }
     }
 
-    /** Another kind of proxy: its usual port comes with it, unless one was typed. */
+    /** The route the last web connection took, see [WebProxy.use]. */
+    val proxyUse = WebProxy.use
+
+    /** The kind of proxy tried first; a first entry to fill in comes with it. */
     fun setProxyType(type: ProxyType) = setProxy {
-        val usual = ProxyType.entries.any { t -> t.defaultPort.toString() == it.port }
-        it.copy(type = type, port = if ((it.port.isEmpty() || usual) && type != ProxyType.NONE) type.defaultPort.toString() else it.port)
+        val p = it.copy(type = type)
+        if (type != ProxyType.NONE && p.servers(type).isEmpty()) p.withServers(type, listOf(blankProxy(type))) else p
     }
 
-    fun setProxyHost(host: String) = setProxy { it.copy(host = host.trim()) }
+    private fun blankProxy(kind: ProxyType) = ProxyServer(port = kind.defaultPort.toString())
 
-    fun setProxyPort(port: String) = setProxy { it.copy(port = port.filter(Char::isDigit).take(5)) }
+    private fun editProxy(kind: ProxyType, index: Int, change: (ProxyServer) -> ProxyServer) = setProxy {
+        it.withServers(kind, it.servers(kind).mapIndexed { i, s -> if (i == index) change(s) else s })
+    }
+
+    /** One more proxy of [kind], tried after those already there. */
+    fun addProxy(kind: ProxyType) = setProxy { it.withServers(kind, it.servers(kind) + blankProxy(kind)) }
+
+    fun removeProxy(kind: ProxyType, index: Int) = setProxy { it.withServers(kind, it.servers(kind).filterIndexed { i, _ -> i != index }) }
+
+    fun setProxyHost(kind: ProxyType, index: Int, host: String) = editProxy(kind, index) { it.copy(host = host.trim()) }
+
+    fun setProxyPort(kind: ProxyType, index: Int, port: String) = editProxy(kind, index) { it.copy(port = port.filter(Char::isDigit).take(5)) }
+
+    /** Whether to connect without a proxy once none answers. */
+    fun setProxyDirect(on: Boolean) = setProxy { it.copy(direct = on) }
 
     /** Applies to the connections made from now on; the list is not fetched again at each key typed. */
     private fun setProxy(change: (ProxyConfig) -> ProxyConfig) {

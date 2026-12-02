@@ -2,12 +2,11 @@ package io.github.usernamealreadytakensht.radio.web
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.InetAddress
-import java.net.URL
 import java.net.URLEncoder
 
 data class Station(
@@ -161,15 +160,10 @@ object RadioBrowser {
     }
 
     private fun fetch(url: String): JSONArray {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 6000
-        conn.readTimeout = 8000
-        conn.setRequestProperty("User-Agent", "Radio/0.1.0")
-        try {
-            if (conn.responseCode != 200) throw IOException("HTTP ${conn.responseCode}")
-            return JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            conn.disconnect()
+        val request = Request.Builder().url(url).header("User-Agent", "Radio").build()
+        WebProxy.client().newCall(request).execute().use { response ->
+            if (response.code != 200) throw IOException("HTTP ${response.code}")
+            return JSONArray(response.body?.string() ?: throw IOException("empty answer"))
         }
     }
 

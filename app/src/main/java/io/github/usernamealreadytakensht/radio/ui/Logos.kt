@@ -6,13 +6,13 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.usernamealreadytakensht.radio.web.WebCache
+import io.github.usernamealreadytakensht.radio.web.WebProxy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Collections
 
 /**
@@ -58,13 +58,14 @@ object Logos {
 
     private fun fetch(url: String): Bitmap? {
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 5000
-        conn.readTimeout = 5000
-        conn.setRequestProperty("User-Agent", "Radio")
-        try {
-            if (conn.responseCode != 200) return null
-            val bytes = conn.inputStream.use { input ->
+        val request = try {
+            Request.Builder().url(url).header("User-Agent", "Radio").build()
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        WebProxy.client().newCall(request).execute().use { response ->
+            if (response.code != 200) return null
+            val bytes = (response.body ?: return null).byteStream().use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(8192)
                 while (true) {
@@ -82,8 +83,6 @@ object Logos {
             while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SIZE_PX) sample *= 2
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
             return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        } finally {
-            conn.disconnect()
         }
     }
 }

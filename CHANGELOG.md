@@ -4,6 +4,10 @@
 
 ### Added
 - **USB key**: the app drives the key plugged into the phone by itself; the "RTL-SDR driver" app is no longer needed. It embeds the RTL-SDR Blog version of librtlsdr (V3, V4, V4L and the other RTL2832U keys) and libusb. Android offers Radio when a key is plugged in. The driver app stays as a third source, "Driver app". Not tried on a real key yet.
+- **Proxy**: up to three HTTP and three SOCKS5 proxies. The kind chosen is tried first, in order, then the other kind as a backup; a proxy that does not answer is left alone for five minutes. The route in use shows in Settings, and a notice says when it is not the first choice. A proxy that answers while the station does not is kept.
+
+### Fixed
+- **Proxy**: when the proxy did not answer, Android's HTTP stack connected without it, silently: with Tor, a stopped Orbot meant a direct connection. Web traffic now goes through OkHttp, and nothing connects without a proxy unless the new switch "Without a proxy as a last resort" is on (off by default); the app then says so. Affected 0.1.3 and 0.1.4.
 
 ### Changed
 - **Licence**: the app is now under the GNU General Public License, version 3 or later, instead of MIT. Versions up to 0.1.4 stay under MIT.

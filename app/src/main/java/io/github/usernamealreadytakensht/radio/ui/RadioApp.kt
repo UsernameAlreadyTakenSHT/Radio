@@ -461,6 +461,10 @@ private fun WebTab(vm: RadioController) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
         }
         s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+        val proxyUse by vm.proxyUse.collectAsStateWithLifecycle()
+        proxyUse?.notice?.let {
+            Text(it, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
         if (!s.loading && s.error == null && s.stations.isEmpty()) {
             Text("No station matches.", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -784,25 +788,10 @@ private fun SettingsTab(vm: RadioController) {
             SwitchRow("Recent stations", "Keeps the last $RECENT_STATIONS stations listened to, on this phone", web.recent, vm::setRecent)
             Text("Proxy", style = MaterialTheme.typography.titleSmall)
             ChoiceGroup(ProxyType.entries, web.proxy.type, { it.label }, vm::setProxyType)
-            if (web.proxy.type != ProxyType.NONE) {
-                Row {
-                    OutlinedTextField(
-                        value = web.proxy.host, onValueChange = vm::setProxyHost, label = { Text("Address") },
-                        singleLine = true, modifier = Modifier.weight(1f),
-                        isError = web.proxy.host.isBlank(),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedTextField(
-                        value = web.proxy.port, onValueChange = vm::setProxyPort, label = { Text("Port") },
-                        singleLine = true, modifier = Modifier.width(100.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        isError = web.proxy.toProxy() == null && web.proxy.host.isNotBlank(),
-                    )
-                }
-            }
+            ProxyLists(web.proxy, vm)
             Text(
                 "For the station directory, the streams and the logos. The RTL-SDR key is always reached directly. " +
-                    "No user name or password.",
+                    "No user name or password. When a proxy does not answer, the next one is tried.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

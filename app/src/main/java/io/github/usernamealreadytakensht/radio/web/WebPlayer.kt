@@ -41,7 +41,7 @@ class WebPlayer(private val context: Context) {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    val message = if (PlaybackService.isConnectionLoss(error)) {
+                    val message = WebProxy.reason(error) ?: if (PlaybackService.isConnectionLoss(error)) {
                         "Connection lost, reconnecting…"
                     } else {
                         "Unplayable stream (${error.errorCodeName})"

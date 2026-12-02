@@ -18,7 +18,7 @@ Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and 
 
 ## Features
 
-- **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, filters (genre, country, language, quality, sort order), station logos, background playback (Media3), current track title, reconnection when the stream drops, recent stations, alarm that starts a favourite, optional HTTP or SOCKS5 proxy, cache of logos and station lists.
+- **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, filters (genre, country, language, quality, sort order), station logos, background playback (Media3), current track title, reconnection when the stream drops, recent stations, alarm that starts a favourite, optional HTTP and SOCKS5 proxies (up to three of each, tried in order when one does not answer; never a connection without a proxy unless allowed), cache of logos and station lists.
 - **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis (75 µs in the Americas), automatic seek ⏮ ⏭, RDS station name and text, scan of the band.
 - **AM**: medium wave on the 9 kHz grid (10 kHz in the Americas), shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
 - **DAB+ and classic DAB**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP and UEP protection, dynamic label (title, artist), slideshow (the pictures stations send: cover, logo). DAB+: superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Classic DAB: MPEG Layer II audio at 48 or 24 kHz, decoded in Kotlin. Scan of the 41 Band III channels.
@@ -74,6 +74,7 @@ gradlew assembleDebug testDebugUnitTest
 | [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer, HLS, session) | The Android Open Source Project | Apache-2.0 |
 | [Kotlin & kotlinx](https://github.com/JetBrains/kotlin) (coroutines) | JetBrains s.r.o. and Kotlin contributors | Apache-2.0 |
 | [librtlsdr (RTL-SDR Blog)](https://github.com/rtlsdrblog/rtl-sdr-blog) | Steve Markgraf, Dimitri Stolnikov, Osmocom and RTL-SDR Blog contributors | GPL-2.0-or-later |
+| [OkHttp](https://github.com/square/okhttp) and [Okio](https://github.com/square/okio) | Square, Inc. | Apache-2.0 |
 | [libusb](https://github.com/libusb/libusb) | The libusb contributors | LGPL-2.1-or-later |
 
 Copyright (C) 2026 UsernameAlreadyTakenSHT

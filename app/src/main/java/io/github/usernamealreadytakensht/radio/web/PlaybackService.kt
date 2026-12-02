@@ -9,11 +9,17 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
 /** Plays webradio in the background, with the media notification and lock-screen controls. */
+@OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -48,8 +54,11 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         // The service can start before the screen: the proxy must be in place for the streams.
-        WebProxy.install(Storage(this).loadProxy())
+        WebProxy.config = Storage(this).loadProxy()
+        // The streams go out like the rest of the web traffic: through WebProxy's client, and its proxies.
+        val http = OkHttpDataSource.Factory { request -> WebProxy.client().newCall(request) }
         val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, http)))
             .setAudioAttributes(attributes(alarm = false), true)
             .setHandleAudioBecomingNoisy(true)
             .build()
