@@ -11,24 +11,33 @@ import androidx.core.content.ContextCompat
 
 /**
  * Audio focus and unplugged headphones for FM, AM and DAB+, which play through their own
- * AudioTrack (the webradio's player handles both by itself). [onLost] runs on the main thread
- * when a call or another player takes the sound, or when the headphones go.
+ * AudioTrack (the webradio's player handles both by itself). Both callbacks run on the main
+ * thread: [onLost] when a call or another player takes the sound or the headphones go, with
+ * `transient` true when the sound is only borrowed (a call) and [onGain] will follow.
  */
-class AudioFocus(private val context: Context, private val onLost: () -> Unit) {
+class AudioFocus(
+    private val context: Context,
+    private val onLost: (transient: Boolean) -> Unit,
+    private val onGain: () -> Unit,
+) {
     private val manager = context.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var active = false
 
     // Ducking (a notification, a navigation prompt) is left to the system.
     private val listener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) main.post(onLost)
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> main.post { onLost(false) }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> main.post { onLost(true) }
+            AudioManager.AUDIOFOCUS_GAIN -> main.post { onGain() }
+        }
     }
 
     private val noisy = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = onLost()
+        override fun onReceive(context: Context, intent: Intent) = onLost(false)
     }
 
-    /** Takes the focus while the radio plays, gives it back when it stops. */
+    /** Takes the focus while the radio plays or waits to resume, gives it back when it stops. */
     @Synchronized
     @Suppress("DEPRECATION")
     fun setActive(on: Boolean) {

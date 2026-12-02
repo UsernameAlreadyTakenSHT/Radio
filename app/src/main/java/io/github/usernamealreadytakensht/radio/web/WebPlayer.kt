@@ -37,7 +37,17 @@ class WebPlayer(private val context: Context) {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    _nowPlaying.update { it?.copy(error = "Unplayable stream (${error.errorCodeName})") }
+                    val message = if (PlaybackService.isConnectionLoss(error)) {
+                        "Connection lost, reconnecting…"
+                    } else {
+                        "Unplayable stream (${error.errorCodeName})"
+                    }
+                    _nowPlaying.update { it?.copy(error = message) }
+                }
+
+                // Back on air, after a reconnection for instance.
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) _nowPlaying.update { it?.copy(error = null) }
                 }
             })
             // The service outlives the screen: take over the stream it may still be playing.

@@ -119,8 +119,35 @@ class RadioController private constructor(private val app: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val storage = Storage(app)
 
-    /** A call, another player or unplugged headphones stop FM, AM and DAB+. */
-    private val focus = AudioFocus(app) {
+    /** What to start again when a call ends, and the title shown meanwhile. */
+    private var resume: (() -> Unit)? = null
+    private var pausedTitle = ""
+
+    /**
+     * A call, another player or unplugged headphones stop FM, AM and DAB+. After a call (the
+     * sound was only borrowed) what was playing starts again.
+     */
+    private val focus = AudioFocus(app, onLost = ::pauseForFocus, onGain = {
+        val start = resume
+        resume = null
+        start?.invoke()
+    })
+
+    private fun pauseForFocus(transient: Boolean) {
+        val s = _sdr.value
+        val d = _dab.value
+        val mode = s.activeMode
+        val station = d.playing.takeIf { !d.scanning }
+        resume = when {
+            !transient -> null
+            mode != null -> { -> requestSdr(mode) }
+            station != null -> { -> playDab(station) }
+            else -> null
+        }
+        pausedTitle = when {
+            mode != null -> s.rdsInfo?.name ?: "${mode.name} ${formatFrequency(mode, s.frequency(mode))}"
+            else -> station?.label ?: ""
+        }
         stopSdr()
         stopDab()
     }
@@ -245,6 +272,7 @@ class RadioController private constructor(private val app: Application) {
     }
 
     fun playWeb(station: Station) {
+        resume = null
         stopSdr()
         stopDab()
         webPlayer.play(station)
@@ -306,12 +334,14 @@ class RadioController private constructor(private val app: Application) {
                 (name ?: frequency) to (s.rdsInfo?.text ?: if (name != null) frequency else "")
             }
             d.scanning -> "DAB+" to "Scanning for stations"
+            // The notification stays during a call: the service keeps the app alive to resume.
+            resume != null && d.playing == null -> pausedTitle to "Paused, resumes after the call"
             d.playing != null -> d.playing.label to (d.status?.text ?: "DAB+ · ${d.playing.ensemble}")
             else -> null
         }
         ListeningService.update(app, shown?.first, shown?.second ?: "")
         // Not while scanning: a scan plays nothing.
-        focus.setActive(s.activeMode != null || d.playing != null)
+        focus.setActive(s.activeMode != null || d.playing != null || resume != null)
     }
 
     // ---- FM / AM ----
@@ -401,6 +431,7 @@ class RadioController private constructor(private val app: Application) {
 
     /** Starts FM or AM on the configured source. */
     fun requestSdr(mode: SdrMode) {
+        resume = null
         withServer({ host, port -> startSdr(mode, host, port) }, ::onSdrError)
     }
 
@@ -628,6 +659,7 @@ class RadioController private constructor(private val app: Application) {
     }
 
     fun playDab(station: DabStation) {
+        resume = null
         val channel = dabChannel(station.channel) ?: return
         scanJob?.cancel()
         _dab.update { it.copy(playing = station, error = null, connecting = !dab.running).scanEnded() }
@@ -641,6 +673,7 @@ class RadioController private constructor(private val app: Application) {
 
     /** Tries every Band III channel and keeps the services found. */
     fun scanDab() {
+        resume = null
         scanJob?.cancel()
         _dab.update { it.copy(scanning = true, playing = null, scanProgress = "Connecting…", error = null, connecting = true) }
         startDab(DAB_CHANNELS.first(), null) {
@@ -716,6 +749,7 @@ class RadioController private constructor(private val app: Application) {
     }
 
     fun stopAll() {
+        resume = null
         stopSdr()
         stopDab()
         webPlayer.stop()
