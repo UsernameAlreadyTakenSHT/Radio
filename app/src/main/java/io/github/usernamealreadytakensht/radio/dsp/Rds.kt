@@ -8,7 +8,34 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** What RDS says about the station: its PI code, its name (PS) and its text (RadioText). */
-data class RdsInfo(val pi: Int? = null, val name: String? = null, val text: String? = null)
+data class RdsInfo(
+    val pi: Int? = null,
+    val name: String? = null,
+    val text: String? = null,
+    /** Programme type code, 1–31; null when the station gives none. */
+    val pty: Int? = null,
+) {
+    /** The kind of programme ("News", "Pop music"), in the words of North America or of the rest of the world. */
+    fun category(americas: Boolean): String? = pty?.let { (if (americas) RBDS_TYPES else RDS_TYPES).getOrNull(it) }
+
+    private companion object {
+        /** Programme types of RDS (IEC 62106), as used outside North America. */
+        val RDS_TYPES = listOf(
+            null, "News", "Current affairs", "Information", "Sport", "Education", "Drama", "Culture", "Science", "Varied",
+            "Pop music", "Rock music", "Easy listening", "Light classical", "Classical", "Other music", "Weather", "Finance",
+            "Children", "Social affairs", "Religion", "Phone-in", "Travel", "Leisure", "Jazz", "Country", "National music",
+            "Oldies", "Folk", "Documentary", null, null,
+        )
+
+        /** Programme types of RBDS, the North American variant. */
+        val RBDS_TYPES = listOf(
+            null, "News", "Information", "Sports", "Talk", "Rock", "Classic rock", "Adult hits", "Soft rock", "Top 40",
+            "Country", "Oldies", "Soft", "Nostalgia", "Jazz", "Classical", "Rhythm and blues", "Soft rhythm and blues",
+            "Foreign language", "Religious music", "Religious talk", "Personality", "Public", "College", "Spanish talk",
+            "Spanish music", "Hip hop", null, null, "Weather", null, null,
+        )
+    }
+}
 
 /**
  * RDS physical layer: the 57 kHz subcarrier of an FM multiplex, biphase symbols at 1187.5 bit/s
@@ -159,7 +186,8 @@ class RdsDemodulator(sampleRate: Double, private val onBit: (Boolean) -> Unit) {
 /**
  * RDS data link and the two groups everyone wants: 26-bit blocks (16 data bits and a 10-bit
  * check word carrying an offset A, B, C/C' or D), four blocks to a group; groups 0A/0B spell
- * the 8-character station name, 2A/2B the text. Blocks are checked, not corrected.
+ * the 8-character station name, 2A/2B the text; every group carries the programme type.
+ * Blocks are checked, not corrected.
  */
 class RdsDecoder {
     private var window = 0
@@ -182,6 +210,8 @@ class RdsDecoder {
     private var textFlag = -1
     private var textVersionB = false
     private var message: String? = null
+    private var pty = 0
+    private var candidatePty = -1
 
     @Volatile var info = RdsInfo()
         private set
@@ -203,6 +233,8 @@ class RdsDecoder {
         textSegments = 0
         textFlag = -1
         message = null
+        pty = 0
+        candidatePty = -1
     }
 
     fun pushBit(bit: Boolean) {
@@ -266,6 +298,13 @@ class RdsDecoder {
         if (!good[1] || (good[0] && group[0] != pi)) return
         val b = group[1]
         val versionB = b and 0x800 != 0
+        // The programme type is in every group; believed the second time in a row.
+        val type = (b shr 5) and 0x1F
+        if (type != pty && type == candidatePty) {
+            pty = type
+            publish()
+        }
+        candidatePty = type
         when (b shr 12) {
             0 -> if (good[3]) {
                 val at = b and 3
@@ -309,7 +348,7 @@ class RdsDecoder {
         val end = text.indexOf(0x0D).let { if (it < 0 || it > 16 * perSegment) 16 * perSegment else it }
         val needed = (end + perSegment - 1) / perSegment
         if (needed > 0 && (0 until needed).all { textSegments and (1 shl it) != 0 }) message = decode(text, end)
-        val next = RdsInfo(pi, station?.ifEmpty { null }, message?.ifEmpty { null })
+        val next = RdsInfo(pi, station?.ifEmpty { null }, message?.ifEmpty { null }, pty.takeIf { it != 0 })
         if (next != info) info = next
     }
 

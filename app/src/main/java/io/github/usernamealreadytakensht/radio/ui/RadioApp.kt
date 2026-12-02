@@ -108,6 +108,7 @@ import io.github.usernamealreadytakensht.radio.BuiltInFm
 import io.github.usernamealreadytakensht.radio.DabState
 import io.github.usernamealreadytakensht.radio.Favorite
 import io.github.usernamealreadytakensht.radio.RadioController
+import io.github.usernamealreadytakensht.radio.Region
 import io.github.usernamealreadytakensht.radio.RegionChoice
 import io.github.usernamealreadytakensht.radio.SdrSource
 import io.github.usernamealreadytakensht.radio.SdrState
@@ -515,6 +516,9 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
                         Star(favorites.any { it.key == here.key }) { vm.toggleFavorite(here) }
                     }
                     rds?.name?.let { Text(it, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold) }
+                    rds?.category(Region.americas)?.let {
+                        Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
                     rds?.text?.let { Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
                     SdrStatus(s, mode, active)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -815,7 +819,7 @@ private fun SettingsTab(vm: RadioController) {
             SwitchRow("Slideshow", "Pictures sent by the station: cover, logo, programme", dab.slideshow, vm::setSlideshow)
         }
         SectionCard("FM") {
-            SwitchRow("RDS", "Station name and text, when the station sends them", s.rds, vm::setRds)
+            SwitchRow("RDS", "Station name, category and text, when the station sends them", s.rds, vm::setRds)
         }
         SectionCard("Shortwave") {
             SwitchRow("Direct sampling", "V3 key only; not needed on V4/V4L", s.directSampling, vm::setDirectSampling)

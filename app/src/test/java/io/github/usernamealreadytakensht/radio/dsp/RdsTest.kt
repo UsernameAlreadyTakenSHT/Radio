@@ -15,16 +15,16 @@ class RdsTest {
     }
 
     /** One pass over the station name (groups 0A) and the text (groups 2A), as bits. */
-    private fun bits(pi: Int, name: String, text: String, flag: Int = 0): List<Boolean> {
+    private fun bits(pi: Int, name: String, text: String, flag: Int = 0, pty: Int = 0): List<Boolean> {
         val groups = ArrayList<IntArray>()
         val ps = name.padEnd(8)
         for (at in 0 until 4) {
-            groups += intArrayOf(pi, at, 0xE0CD, (ps[2 * at].code shl 8) or ps[2 * at + 1].code)
+            groups += intArrayOf(pi, (pty shl 5) or at, 0xE0CD, (ps[2 * at].code shl 8) or ps[2 * at + 1].code)
         }
         val rt = (text + "\r").let { it.padEnd((it.length + 3) / 4 * 4) }
         for (at in 0 until rt.length / 4) {
             groups += intArrayOf(
-                pi, (2 shl 12) or (flag shl 4) or at,
+                pi, (2 shl 12) or (pty shl 5) or (flag shl 4) or at,
                 (rt[4 * at].code shl 8) or rt[4 * at + 1].code,
                 (rt[4 * at + 2].code shl 8) or rt[4 * at + 3].code,
             )
@@ -44,16 +44,26 @@ class RdsTest {
         val decoder = RdsDecoder()
         val random = Random(3)
         repeat(57) { decoder.pushBit(random.nextBoolean()) }
-        val pass = bits(0xF212, "INTER", "Le 7/9 - Hello")
+        val pass = bits(0xF212, "INTER", "Le 7/9 - Hello", pty = 1)
         repeat(3) { pass.forEach(decoder::pushBit) }
         assertEquals(0xF212, decoder.info.pi)
         assertEquals("INTER", decoder.info.name)
         assertEquals("Le 7/9 - Hello", decoder.info.text)
+        assertEquals(1, decoder.info.pty)
+        assertEquals("News", decoder.info.category(americas = false))
 
         // Another station: nothing of the first one is left once its PI has come twice.
         repeat(3) { bits(0xF201, "CULTURE", "Les matins").forEach(decoder::pushBit) }
         assertEquals("CULTURE", decoder.info.name)
         assertEquals("Les matins", decoder.info.text)
+        // It gives no programme type: the first station's is gone.
+        assertEquals(null, decoder.info.pty)
+        assertEquals(null, decoder.info.category(americas = false))
+
+        // The same code reads differently in North America; unassigned codes read as nothing.
+        assertEquals("Pop music", RdsInfo(pty = 10).category(americas = false))
+        assertEquals("Country", RdsInfo(pty = 10).category(americas = true))
+        assertEquals(null, RdsInfo(pty = 30).category(americas = false))
     }
 
     /** Impulse response of the RDS shaping filter H(f) = cos(πfT/4), |f| ≤ 2/T; [t] in bit periods. */
