@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- **FM**: RDS station name and text (can be turned off in Settings), and a scan of the band that lists the stations found with their names.
+- **DAB+**: the station's text (title, artist, programme).
+- **FM, AM and DAB+**: previous, stop and next on the notification, the lock screen, headsets and Bluetooth; listening goes on when the app is swiped away, and starts again after a phone call.
+- **Webradio**: station logos (can be turned off in Settings), browsing by genre, and reconnection when the stream drops.
+- Settings: frequency correction in ppm for keys that are off frequency.
 - A Settings page: the source (USB key or network), Bias-T, direct sampling and the region are set in one place instead of on each tab. Gain and AM bandwidth stay next to the tuner.
 - Frequencies, gain, Bias-T and the AM options are kept between launches.
 - In the Americas, medium wave uses the 10 kHz grid (530–1700 kHz) and FM the 75 µs de-emphasis, from the phone's country or chosen in Settings.

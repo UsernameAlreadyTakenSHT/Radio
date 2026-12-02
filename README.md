@@ -18,13 +18,13 @@ Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and 
 
 ## Features
 
-- **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, background playback (Media3), current track title.
-- **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis (75 µs in the Americas), automatic seek ⏮ ⏭.
+- **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, browsing by genre, station logos, background playback (Media3), current track title, reconnection when the stream drops.
+- **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis (75 µs in the Americas), automatic seek ⏮ ⏭, RDS station name and text, scan of the band.
 - **AM**: medium wave on the 9 kHz grid (10 kHz in the Americas), shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
-- **DAB+**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP, superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Scan of the 41 Band III channels.
+- **DAB+**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP, superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder, dynamic label (title, artist). Scan of the 41 Band III channels.
 - **Phone's own FM tuner**: on phones that have one, a button opens the maker's FM app (Android offers no public API to drive it).
 
-For every source: favourites, sleep timer, listening with the screen off (foreground service), automatic or manual gain, Bias-T. The key and the region are set on the Settings page.
+For every source: favourites, sleep timer, listening with the screen off or the app swiped away (foreground service), previous / stop / next from the notification, the lock screen and headsets, resume after a call, automatic or manual gain, Bias-T, frequency correction. The key and the region are set on the Settings page.
 
 ## RTL-SDR key
 
@@ -56,7 +56,7 @@ set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr
 gradlew assembleDebug testDebugUnitTest
 ```
 
-`DabTest` runs a synthetic DAB+ ensemble (transmitter `DabTransmitter`: FIC, superframes, interleaving, OFDM, noise, 2.3 kHz offset) through the receiver and checks labels and audio frames. `DspTest` covers FM mono/stereo and AM.
+`DabTest` runs a synthetic DAB+ ensemble (transmitter `DabTransmitter`: FIC, superframes, interleaving, OFDM, noise, 2.3 kHz offset) through the receiver and checks labels and audio frames. `DspTest` covers FM mono/stereo and AM, `RdsTest` an FM signal carrying RDS, `PadTest` the DAB+ dynamic label.
 
 ## Credits & Licensing
 
