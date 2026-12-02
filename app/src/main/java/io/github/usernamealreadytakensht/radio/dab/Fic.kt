@@ -169,8 +169,12 @@ class FicDecoder {
             232 to 256, 280 to 256, 160 to 320, 208 to 320, 280 to 320, 192 to 384, 280 to 384, 416 to 384,
         )
 
-        /** EBU Latin (ETSI TS 101 756 table 1): ASCII, plus the accented rows 0x80–0x9F. */
-        private const val EBU_80 = "áàéèíìóòúùÑÇŞßĳ¡âäêëîïôöûüñçşğıĳ"
+        /** EBU Latin (ETSI TS 101 756 table 1): ASCII, plus the accented letters of 0x80–0xFF. */
+        private const val EBU_80 =
+            "áàéèíìóòúùÑÇŞß¡Ĳâäêëîïôöûüñçşğıĳ" +
+            "ªα©‰Ğěňőπ€£$←↑→↓º¹²³±İńűµ¿÷°¼½¾§" +
+            "ÁÀÉÈÍÌÓÒÚÙŘČŠŽÐĿÂÄÊËÎÏÔÖÛÜřčšžđŀ" +
+            "ÃÅÆŒŷÝÕØÞŊŔĆŚŹŦðãåæœŵýõøþŋŕćśźŧ "
 
         fun decodeLabel(b: ByteArray, at: Int, charset: Int): String {
             val raw = b.copyOfRange(at, at + 16)
@@ -183,7 +187,7 @@ class FicDecoder {
                         append(
                             when (c) {
                                 in 0x20..0x7E -> c.toChar()
-                                in 0x80..0x9F -> EBU_80[c - 0x80]
+                                in 0x80..0xFF -> EBU_80[c - 0x80]
                                 else -> ' '
                             },
                         )
