@@ -416,6 +416,9 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun runScan() {
         val found = ArrayList<DabStation>()
+        // Channels gone through to the end: only their stations are replaced.
+        val scanned = HashSet<String>()
+        var complete = false
         try {
             for ((index, channel) in DAB_CHANNELS.withIndex()) {
                 // The receiver stopped (key unplugged, server gone): its error is already shown.
@@ -430,7 +433,10 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                 val synced = withTimeoutOrNull(2_500) {
                     _dab.first { it.status?.channel == channel.name && it.status.synced && it.status.ficQuality > 50 }
                 }
-                if (synced == null) continue
+                if (synced == null) {
+                    scanned += channel.name
+                    continue
+                }
                 // Wait for every label, or give up after a few seconds with what is there.
                 withTimeoutOrNull(8_000) {
                     _dab.first { st ->
@@ -439,21 +445,28 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                             e.services.all { s -> s.label != "%04X".format(s.sid) }
                     }
                 }
-                val e = _dab.value.status?.ensemble ?: continue
-                for (s in e.services.filter { it.dabPlus }) {
-                    found += DabStation(channel.name, e.label ?: channel.name, s.sid, s.label, e.subchannels[s.subchannelId]?.bitrateKbps ?: 0)
+                val e = _dab.value.status?.ensemble
+                for (s in e?.services.orEmpty().filter { it.dabPlus }) {
+                    found += DabStation(channel.name, e?.label ?: channel.name, s.sid, s.label, e?.subchannels?.get(s.subchannelId)?.bitrateKbps ?: 0)
                 }
+                scanned += channel.name
             }
-            if (found.isEmpty()) {
+            complete = true
+        } finally {
+            if (found.isNotEmpty()) {
+                // A scan stopped half-way keeps what it found, and the earlier stations of the
+                // channels it did not reach.
+                val order = DAB_CHANNELS.withIndex().associate { (index, c) -> c.name to index }
+                val stations = (_dab.value.stations.filterNot { it.channel in scanned } + found)
+                    .sortedBy { order[it.channel] ?: Int.MAX_VALUE }
+                storage.saveDabStations(stations)
+                _dab.update { it.copy(stations = stations) }
+            } else if (complete) {
                 // Keep the stations of an earlier scan: maybe the antenna was just badly placed.
                 _dab.update {
                     it.copy(error = "No DAB+ station found. Check the antenna (vertical, near a window) or raise the gain.")
                 }
-            } else {
-                storage.saveDabStations(found)
-                _dab.update { it.copy(stations = found) }
             }
-        } finally {
             _dab.update { it.scanEnded() }
             dab.stop()
             _dab.update { it.copy(status = null, connecting = false) }
