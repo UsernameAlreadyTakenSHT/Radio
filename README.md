@@ -6,7 +6,7 @@
 > For transparency: this project is developed with the help of AI (Claude Code). Review the code accordingly before relying on it.
 
 > [!NOTE]
-> Personal project, still in testing: releases will be published on GitHub, none yet. DAB+ has only been checked on a synthetic signal so far: expect bugs on a real multiplex, and please report anything you run into.
+> Personal project, still in testing: releases are published on GitHub. DAB+ has only been checked on a synthetic signal so far: expect bugs on a real multiplex, and please report anything you run into. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and FM / AM / DAB+ through an RTL-SDR USB key.
 
@@ -41,12 +41,6 @@ In the app: DAB+ → Source "Network", address `10.0.2.2`, port `1234` → Scan.
 ## Not yet validated on a real signal
 
 DAB+ has only been tested on the synthetic signal: the first real listening will tell whether the standard's conventions are read correctly. The direction of time de-interleaving is detected automatically (3 variants, chosen by the firecode).
-
-## To do
-
-- RDS on FM (station name, text), DLS and slideshow on DAB+.
-- Built-in USB driver (libusb + RTL-SDR Blog's librtlsdr through the NDK), to do without the driver app.
-- Resampling against clock drift between the key and the audio output.
 
 ## Privacy
 

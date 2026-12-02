@@ -1,12 +1,27 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
 
+// Release signing, kept out of the repository: the properties file named by
+// RADIO_KEYSTORE_PROPERTIES, else ~/.radio/keystore.properties. Its storeFile is relative to
+// that file. Without one, the release build stays unsigned.
+val keystorePropsFile = listOfNotNull(
+    System.getenv("RADIO_KEYSTORE_PROPERTIES")?.let(::File),
+    File(System.getProperty("user.home"), ".radio/keystore.properties"),
+).firstOrNull { it.isFile }
+val keystoreProps = Properties().apply {
+    keystorePropsFile?.inputStream()?.use { load(it) }
+}
+
 android {
     namespace = "io.github.usernamealreadytakensht.radio"
     compileSdk {
-        version = release(37)
+        // Compose 1.13 (BOM 2026.11) needs the 37.1 APIs.
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
@@ -15,6 +30,33 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+    }
+
+    signingConfigs {
+        if (keystoreProps.isNotEmpty()) {
+            create("release") {
+                storeFile = keystorePropsFile!!.parentFile.resolve(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // R8: code and resource shrinking (the debug variant stays unoptimised).
+            optimization {
+                enable = true
+            }
+            if (keystoreProps.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
+            vcsInfo.include = false
+        }
+    }
+    // No Google-encrypted dependency metadata in the signing block (F-Droid rejects the opaque blob).
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     compileOptions {
