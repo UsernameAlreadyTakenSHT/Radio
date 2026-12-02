@@ -1,3 +1,6 @@
+> [!CAUTION]
+> **NOT TESTED YET.** FM, AM and DAB+ have never been tried with a real RTL-SDR key or a real signal: only the webradio has been used for real. Expect things not to work.
+
 <img src="branding/logo.svg" width="96" align="right" alt="">
 
 # Radio
