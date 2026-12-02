@@ -5,6 +5,7 @@
 ### Added
 - **Webradio**: a cache on the phone. Station logos are kept for a month instead of being fetched at every launch; the list of a search shows at once from its last answer, then refreshes, and still shows without network; the countries and languages of the filters are asked once a week. Settings shows its size and has a Clear button; 23 MB at most.
 - **Favourites**: a long press on a favourite offers to remove it, in Webradio, FM, AM and DAB+.
+- **DAB+ and DAB**: slideshow. The pictures a station sends (cover, logo, programme) show under the station playing, in the notification and on the lock screen; can be turned off in Settings. The demo signal sends one.
 
 ## v0.1.3 — 2026-12-02
 

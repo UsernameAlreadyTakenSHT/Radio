@@ -36,6 +36,16 @@ class DabPipeline(
     /** The service's dynamic label: title, artist, programme. */
     val text get() = pad?.text
 
+    /** The last picture of the service's slideshow. */
+    val slide get() = pad?.slide
+
+    /** Whether slideshow pictures are gathered; may change from any thread. */
+    @Volatile var slideshow = true
+        set(value) {
+            field = value
+            pad?.slideshow = value
+        }
+
     /** Audio frames (AAC access units or MPEG frames) with a good and with a bad check. */
     val goodAus get() = superframes?.goodAus ?: mp2?.goodFrames ?: 0
     val badAus get() = superframes?.badAus ?: mp2?.badFrames ?: 0
@@ -70,7 +80,10 @@ class DabPipeline(
             if (sub.puncturing == null) return
             val plus = fic.isDabPlus(sid) ?: return
             decoder = SubchannelDecoder(sub, preferredVariant)
-            val label = PadDecoder().also { pad = it }
+            val label = PadDecoder().also {
+                it.slideshow = slideshow
+                pad = it
+            }
             if (plus) {
                 superframes = SuperframeDecoder(sub.bitrateKbps) { cfg, buf, off, len ->
                     label.pushAu(buf, off, len)

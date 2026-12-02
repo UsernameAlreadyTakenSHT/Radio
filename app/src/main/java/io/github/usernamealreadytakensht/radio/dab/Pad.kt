@@ -3,8 +3,8 @@ package io.github.usernamealreadytakensht.radio.dab
 import io.github.usernamealreadytakensht.radio.ebuLatinChar
 
 /**
- * Programme Associated Data of a service, reduced to the dynamic label: the line of text
- * (title, artist, programme) sent along with the audio.
+ * Programme Associated Data of a service: the dynamic label, a line of text (title, artist,
+ * programme) sent along with the audio, and the slideshow, pictures sent the same way.
  *
  * A classic DAB audio frame ends with the X-PAD, the scale factor CRCs and the two F-PAD bytes.
  * Each AAC access unit may start with a data stream element holding the PAD (ETSI TS 102 563
@@ -12,11 +12,44 @@ import io.github.usernamealreadytakensht.radio.ebuLatinChar
  * sub-fields announced by contents indicators (EN 300 401 §7.4); application types 2 and 3 are
  * the start and the continuation of a dynamic label data group, itself a segment of up to
  * 16 characters with a 2-byte prefix and a CRC (§7.4.5.2).
+ *
+ * Types 12 and 13 are the start and the continuation of an MSC data group of the slideshow,
+ * see [MotDecoder]. Such a group is far longer than a sub-field and says nothing of its own
+ * length: a data group length indicator (type 1: 14 bits and a CRC) announces it beforehand.
  */
 class PadDecoder {
     /** The current label, null before the first one or after a "clear" command. */
     @Volatile var text: String? = null
         private set
+
+    /** The last picture received whole, null before the first one. */
+    @Volatile var slide: Slide? = null
+        private set
+
+    /** Off: pictures are not gathered, and the one shown is dropped. */
+    @Volatile var slideshow = true
+        set(value) {
+            field = value
+            if (!value) {
+                slide = null
+                motCollecting = false
+                // Turned on again, the picture the station keeps repeating must come back.
+                mot.reset()
+            }
+        }
+
+    private val mot = MotDecoder { slide = it }
+
+    private val indicator = ByteArray(4)
+    private var indicatorFill = 0
+
+    /** Length announced for the next slideshow data group, 0 when none is. */
+    private var announcedLength = 0
+
+    private val motGroup = ByteArray(MAX_DATA_GROUP)
+    private var motLength = 0
+    private var motFill = 0
+    private var motCollecting = false
 
     /** Application type and length to assume for an X-PAD without contents indicators. */
     private var lastType = -1
@@ -113,7 +146,7 @@ class PadDecoder {
         if (n == 0 || total > available) return
 
         for (k in 0 until n) {
-            subfield(types[k], at, lengths[k])
+            subfield(types[k], at, lengths[k], hasContents)
             at += lengths[k]
         }
         // What follows without indicators continues the last sub-field.
@@ -125,8 +158,11 @@ class PadDecoder {
         lastLength = lengths[n - 1]
     }
 
-    private fun subfield(type: Int, at: Int, length: Int) {
+    /** [announced]: by a contents indicator, not assumed as the continuation of the last one. */
+    private fun subfield(type: Int, at: Int, length: Int, announced: Boolean) {
         when (type) {
+            1 -> return lengthIndicator(at, length, announced)
+            12, 13 -> return slideshowField(type == 12, at, length)
             2 -> {
                 groupLength = 0
                 collecting = true
@@ -144,6 +180,40 @@ class PadDecoder {
         if (groupLength < size) return
         collecting = false
         if (crcOk(group, 0, size - 2)) segment(size - 2)
+    }
+
+    /** The data group length indicator: 2 reserved bits, 14 bits of length, a CRC. */
+    private fun lengthIndicator(at: Int, length: Int, start: Boolean) {
+        if (start) indicatorFill = 0
+        if (indicatorFill >= indicator.size) return
+        val n = minOf(length, indicator.size - indicatorFill)
+        System.arraycopy(xpad, at, indicator, indicatorFill, n)
+        indicatorFill += n
+        if (indicatorFill < indicator.size) return
+        announcedLength = if (crcOk(indicator, 0, 2)) {
+            ((indicator[0].toInt() and 0x3F) shl 8) or (indicator[1].toInt() and 0xFF)
+        } else {
+            0
+        }
+    }
+
+    private fun slideshowField(start: Boolean, at: Int, length: Int) {
+        if (!slideshow) return
+        if (start) {
+            // A group whose length was not announced, or announced wrongly, cannot be delimited.
+            motLength = announcedLength
+            announcedLength = 0
+            motFill = 0
+            motCollecting = motLength in 1..motGroup.size
+        }
+        if (!motCollecting) return
+        val n = minOf(length, motLength - motFill)
+        System.arraycopy(xpad, at, motGroup, motFill, n)
+        motFill += n
+        if (motFill == motLength) {
+            motCollecting = false
+            mot.pushDataGroup(motGroup, motLength)
+        }
     }
 
     /** One checked data group: a command, or a segment of the label. */
@@ -189,5 +259,8 @@ class PadDecoder {
     private companion object {
         /** Sub-field lengths of the variable-size X-PAD, by the 3-bit length index. */
         val LENGTHS = intArrayOf(4, 6, 8, 12, 16, 24, 32, 48)
+
+        /** What a 14-bit length indicator can announce. */
+        const val MAX_DATA_GROUP = 1 shl 14
     }
 }

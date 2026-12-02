@@ -29,6 +29,8 @@ import io.github.usernamealreadytakensht.radio.web.WebProxy
 import io.github.usernamealreadytakensht.radio.ui.Logos
 import io.github.usernamealreadytakensht.radio.web.WebPlayer
 import kotlinx.coroutines.CoroutineScope
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
@@ -148,6 +150,10 @@ data class DabState(
     val connecting: Boolean = false,
     val status: DabStatus? = null,
     val error: String? = null,
+    /** Whether the stations' pictures (slideshow) are received. */
+    val slideshow: Boolean = true,
+    /** The last picture the station playing sent, decoded. */
+    val picture: Bitmap? = null,
 ) {
     /** Clears everything the scan shows, whatever ended it. */
     fun scanEnded() = copy(scanning = false, scanProgress = null, scanFraction = null)
@@ -466,7 +472,9 @@ class RadioController private constructor(private val app: Application) {
             d.playing != null -> d.playing.label to (d.status?.text ?: "${d.status?.standard ?: "DAB+"} · ${d.playing.ensemble}")
             else -> null
         }
-        ListeningService.update(app, shown?.first, shown?.second ?: "")
+        // The station's picture illustrates the notification and the lock screen.
+        val art = d.picture.takeIf { mode == null && d.playing != null && !d.scanning }
+        ListeningService.update(app, shown?.first, shown?.second ?: "", art)
         // Not while scanning: a scan plays nothing.
         focus.setActive(s.activeMode != null || d.playing != null || resume != null)
     }
@@ -754,30 +762,55 @@ class RadioController private constructor(private val app: Application) {
 
     // ---- DAB+ ----
 
-    private val _dab = MutableStateFlow(DabState(stations = storage.loadDabStations()))
+    private val _dab = MutableStateFlow(DabState(stations = storage.loadDabStations(), slideshow = storage.slideshow))
     val dabState = _dab.asStateFlow()
 
     private val dab = DabReceiver(object : DabReceiver.Listener {
         override fun onStatus(status: DabStatus) {
-            val before = _dab.value.status
-            _dab.update { it.copy(status = status, connecting = false) }
-            if (status.text != before?.text || status.standard != before?.standard) updateNotification()
+            val old = _dab.value
+            val before = old.status
+            val slide = status.slide.takeIf { old.slideshow }
+            // Decoded once, here on the receiver's thread; a file that does not decode shows nothing.
+            val picture = when {
+                slide == null -> null
+                slide === before?.slide -> old.picture
+                else -> decodeSlide(slide.bytes)
+            }
+            _dab.update { it.copy(status = status, connecting = false, picture = picture) }
+            if (status.text != before?.text || status.standard != before?.standard || picture !== old.picture) updateNotification()
         }
         override fun onStopped(error: String?) {
             scanJob?.cancel()
-            _dab.update { it.copy(playing = null, connecting = false, status = null, error = error).scanEnded() }
+            _dab.update { it.copy(playing = null, connecting = false, status = null, picture = null, error = error).scanEnded() }
             updateNotification()
         }
     })
 
     private var scanJob: Job? = null
 
+    /** A slide as a bitmap, scaled down when a station sends something far larger than the 320×240 of the standard. */
+    private fun decodeSlide(bytes: ByteArray): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }.getOrNull()
+
+    fun setSlideshow(on: Boolean) {
+        storage.slideshow = on
+        _dab.update { it.copy(slideshow = on, picture = if (on) it.picture else null) }
+        dab.setSlideshow(on)
+        updateNotification()
+    }
+
     private fun startDab(channel: DabChannel, sid: Int?, then: (() -> Unit)? = null) {
         withServer({ host, port ->
             webPlayer.stop()
             stopSdr()
             val s = _sdr.value
-            dab.start(host, port, channel, sid, s.gain, s.biasTee, s.ppm)
+            dab.start(host, port, channel, sid, s.gain, s.biasTee, s.ppm, _dab.value.slideshow)
             then?.invoke()
             updateNotification()
         }) { error ->
@@ -789,7 +822,7 @@ class RadioController private constructor(private val app: Application) {
         resume = null
         val channel = dabChannel(station.channel) ?: return
         scanJob?.cancel()
-        _dab.update { it.copy(playing = station, error = null, connecting = !dab.running).scanEnded() }
+        _dab.update { it.copy(playing = station, error = null, connecting = !dab.running, picture = null).scanEnded() }
         if (dab.running) {
             dab.select(channel, station.sid)
             updateNotification()

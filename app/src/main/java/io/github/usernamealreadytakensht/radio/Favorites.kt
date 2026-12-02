@@ -82,6 +82,11 @@ class Storage(context: Context) {
         get() = prefs.getBoolean("logos", true)
         set(value) = prefs.edit().putBoolean("logos", value).apply()
 
+    /** Whether the pictures DAB+ stations send are received and shown. */
+    var slideshow: Boolean
+        get() = prefs.getBoolean("slideshow", true)
+        set(value) = prefs.edit().putBoolean("slideshow", value).apply()
+
     /** The proxy for web traffic. */
     fun loadProxy() = ProxyConfig(
         type = ProxyType.entries.firstOrNull { it.name == prefs.getString("proxyType", null) } ?: ProxyType.NONE,

@@ -21,7 +21,7 @@ Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and 
 - **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, filters (genre, country, language, quality, sort order), station logos, background playback (Media3), current track title, reconnection when the stream drops, optional HTTP or SOCKS5 proxy, cache of logos and station lists.
 - **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis (75 µs in the Americas), automatic seek ⏮ ⏭, RDS station name and text, scan of the band.
 - **AM**: medium wave on the 9 kHz grid (10 kHz in the Americas), shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
-- **DAB+ and classic DAB**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP and UEP protection, dynamic label (title, artist). DAB+: superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Classic DAB: MPEG Layer II audio at 48 or 24 kHz, decoded in Kotlin. Scan of the 41 Band III channels.
+- **DAB+ and classic DAB**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP and UEP protection, dynamic label (title, artist), slideshow (the pictures stations send: cover, logo). DAB+: superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Classic DAB: MPEG Layer II audio at 48 or 24 kHz, decoded in Kotlin. Scan of the 41 Band III channels.
 - **Phone's own FM tuner**: on phones that have one, a button opens the maker's FM app (Android offers no public API to drive it).
 
 For every source: favourites, sleep timer, listening with the screen off or the app swiped away (foreground service), previous / stop / next from the notification, the lock screen and headsets, resume after a call, automatic or manual gain, Bias-T, frequency correction. The key and the region are set on the Settings page.
@@ -39,7 +39,7 @@ gradlew testDebugUnitTest --tests "*DemoSignal*"
 python tools/fake_rtl_tcp.py %TEMP%\dab-demo.iq --only 220352000
 ```
 
-In the app: Settings → Source "Network", address `10.0.2.2`, port `1234`, then DAB+ → Scan. "Ensemble Démo" shows up on channel 11C with 4 stations: three DAB+ (audio: AAC-LC silence) and one classic DAB playing test tones.
+In the app: Settings → Source "Network", address `10.0.2.2`, port `1234`, then DAB+ → Scan. "Ensemble Démo" shows up on channel 11C with 4 stations: three DAB+ (audio: AAC-LC silence; "Démo Musique" sends a slideshow picture) and one classic DAB playing test tones.
 
 ## Not yet validated on a real signal
 

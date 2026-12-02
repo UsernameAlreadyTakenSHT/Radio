@@ -18,6 +18,8 @@ data class DabStatus(
     val audioQuality: Int? = null,
     /** The station's dynamic label: what is on air. */
     val text: String? = null,
+    /** The station's last slideshow picture. */
+    val slide: Slide? = null,
     val ensemble: Ensemble? = null,
 ) {
     /** "DAB" once the audio is known to be the classic kind, "DAB+" otherwise. */
@@ -36,7 +38,9 @@ class DabReceiver(private val listener: Listener) {
 
     private data class Target(val channel: DabChannel, val sid: Int?)
 
-    private class Session(val host: String, val port: Int, target: Target, gain: Gain, val biasTee: Boolean, ppm: Int) {
+    private class Session(
+        val host: String, val port: Int, target: Target, gain: Gain, val biasTee: Boolean, ppm: Int, slideshow: Boolean,
+    ) {
         @Volatile var active = true
         @Volatile var client: RtlTcpClient? = null
         val pendingTarget = AtomicReference<Target?>(target)
@@ -45,15 +49,16 @@ class DabReceiver(private val listener: Listener) {
 
         /** Always sent once: an rtl_tcp server keeps the correction of its previous client. */
         val pendingPpm = AtomicReference<Int?>(ppm)
+        val pendingSlideshow = AtomicReference<Boolean?>(slideshow)
     }
 
     @Volatile private var session: Session? = null
 
     val running get() = session != null
 
-    fun start(host: String, port: Int, channel: DabChannel, sid: Int?, gain: Gain, biasTee: Boolean, ppm: Int) {
+    fun start(host: String, port: Int, channel: DabChannel, sid: Int?, gain: Gain, biasTee: Boolean, ppm: Int, slideshow: Boolean) {
         stop()
-        val s = Session(host, port, Target(channel, sid), gain, biasTee, ppm)
+        val s = Session(host, port, Target(channel, sid), gain, biasTee, ppm, slideshow)
         session = s
         Thread({ run(s) }, "dab").apply {
             priority = Thread.MAX_PRIORITY
@@ -73,6 +78,11 @@ class DabReceiver(private val listener: Listener) {
     /** Correction of the key's crystal, in parts per million. */
     fun setPpm(ppm: Int) {
         session?.pendingPpm?.set(ppm)
+    }
+
+    /** Whether the stations' pictures are received. */
+    fun setSlideshow(on: Boolean) {
+        session?.pendingSlideshow?.set(on)
     }
 
     fun setBiasTee(on: Boolean) {
@@ -162,6 +172,7 @@ class DabReceiver(private val listener: Listener) {
                     }
                     s.pendingBiasTee.getAndSet(null)?.let(c::setBiasTee)
                     s.pendingPpm.getAndSet(null)?.let(c::setFrequencyCorrection)
+                    s.pendingSlideshow.getAndSet(null)?.let { pipeline.slideshow = it }
 
                     c.readFully(raw)
                     for (n in 0 until BLOCK) {
@@ -192,6 +203,7 @@ class DabReceiver(private val listener: Listener) {
                             },
                             audioQuality = if (aus + bad > 0) 100 * aus / (aus + bad) else null,
                             text = pipeline.text,
+                            slide = pipeline.slide,
                             ensemble = pipeline.fic.snapshot(),
                         )
                         notify(s) { listener.onStatus(status) }

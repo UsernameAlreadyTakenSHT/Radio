@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -774,6 +776,7 @@ private fun GainCard(s: SdrState, vm: RadioController) {
 private fun SettingsTab(vm: RadioController) {
     val s by vm.sdr.collectAsStateWithLifecycle()
     val web by vm.web.collectAsStateWithLifecycle()
+    val dab by vm.dabState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
@@ -822,6 +825,9 @@ private fun SettingsTab(vm: RadioController) {
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = vm::clearCache, enabled = web.cacheBytes > 0) { Text("Clear") }
             }
+        }
+        SectionCard("DAB+") {
+            SwitchRow("Slideshow", "Pictures sent by the station: cover, logo, programme", dab.slideshow, vm::setSlideshow)
         }
         SectionCard("FM") {
             SwitchRow("RDS", "Station name and text, when the station sends them", s.rds, vm::setRds)
@@ -895,6 +901,20 @@ private fun DabTab(vm: RadioController) {
                         }
                     }
                     DabStatusLine(d)
+                    val picture = d.picture
+                    if (picture != null && d.playing != null) {
+                        val image = remember(picture) { picture.asImageBitmap() }
+                        Image(
+                            image,
+                            contentDescription = "Picture sent by ${d.playing?.label}",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1), matchHeightConstraintsFirst = true)
+                                .clip(RoundedCornerShape(12.dp)),
+                        )
+                    }
                     d.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (d.stations.isEmpty() && !d.scanning) {
                         Text(

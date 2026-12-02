@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -90,6 +91,7 @@ class ListeningService : Service() {
                 MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, text)
+                    .apply { art?.let { putBitmap(MediaMetadata.METADATA_KEY_ART, it) } }
                     .build(),
             )
             setPlaybackState(
@@ -132,6 +134,7 @@ class ListeningService : Service() {
             .setSmallIcon(R.drawable.ic_radio)
             .setContentTitle(title)
             .setContentText(text)
+            .setLargeIcon(art)
             .setContentIntent(open)
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -155,14 +158,17 @@ class ListeningService : Service() {
         /** True between a start request and the request to end. */
         private var wanted = false
 
+        /** Picture shown with the notification and on the lock screen; too large to travel in an intent. */
+        @Volatile private var art: Bitmap? = null
+
         private val commandFlow = MutableSharedFlow<Command>(extraBufferCapacity = 4)
 
         /** What the notification, the lock screen or a headset asks for. */
         val commands: SharedFlow<Command> = commandFlow
 
         /**
-         * Shows [title] and [text] in the notification and the media session, or ends the
-         * service when [title] is null.
+         * Shows [title], [text] and the picture [art] in the notification and the media session,
+         * or ends the service when [title] is null.
          *
          * Ending goes through a start command too. Android kills the app when a service asked
          * with startForegroundService is stopped before its onStartCommand has run, which
@@ -170,7 +176,8 @@ class ListeningService : Service() {
          * Commands are delivered in order, so the "end" always comes after the notification.
          */
         @Synchronized
-        fun update(context: Context, title: String?, text: String = "") {
+        fun update(context: Context, title: String?, text: String = "", art: Bitmap? = null) {
+            this.art = art
             val intent = Intent(context, ListeningService::class.java)
             if (title != null) {
                 wanted = true
