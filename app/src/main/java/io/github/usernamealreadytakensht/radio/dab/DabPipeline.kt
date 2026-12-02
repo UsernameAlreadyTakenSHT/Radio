@@ -13,6 +13,7 @@ class DabPipeline(private val onAu: (AacConfig, ByteArray, Int, Int) -> Unit) {
 
     private var decoder: SubchannelDecoder? = null
     private var superframes: SuperframeDecoder? = null
+    private var pad: PadDecoder? = null
     private var decoderSid: Int? = null
 
     var frames = 0
@@ -22,6 +23,9 @@ class DabPipeline(private val onAu: (AacConfig, ByteArray, Int, Int) -> Unit) {
     val snrDb get() = demod.snrDb
     val subchannel get() = decoder?.subchannel
     val audioConfig get() = superframes?.config
+
+    /** The service's dynamic label: title, artist, programme. */
+    val text get() = pad?.text
     val goodAus get() = superframes?.goodAus ?: 0
     val badAus get() = superframes?.badAus ?: 0
 
@@ -33,6 +37,7 @@ class DabPipeline(private val onAu: (AacConfig, ByteArray, Int, Int) -> Unit) {
         fic.clear()
         decoder = null
         superframes = null
+        pad = null
         decoderSid = null
     }
 
@@ -43,6 +48,7 @@ class DabPipeline(private val onAu: (AacConfig, ByteArray, Int, Int) -> Unit) {
         if (sid != decoderSid) {
             decoder = null
             superframes = null
+            pad = null
             decoderSid = null
         }
         if (sid == null) return
@@ -50,7 +56,11 @@ class DabPipeline(private val onAu: (AacConfig, ByteArray, Int, Int) -> Unit) {
             val sub = fic.subchannelOf(sid) ?: return
             if (sub.puncturing == null) return
             decoder = SubchannelDecoder(sub, preferredVariant)
-            superframes = SuperframeDecoder(sub.bitrateKbps, onAu)
+            val label = PadDecoder().also { pad = it }
+            superframes = SuperframeDecoder(sub.bitrateKbps) { cfg, buf, off, len ->
+                label.pushAu(buf, off, len)
+                onAu(cfg, buf, off, len)
+            }
             decoderSid = sid
         }
         val dec = decoder!!

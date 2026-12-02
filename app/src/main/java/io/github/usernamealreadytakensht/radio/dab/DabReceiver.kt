@@ -16,6 +16,8 @@ data class DabStatus(
     val audio: String? = null,
     /** Share of access units with a good CRC, 0–100; null before the first superframe. */
     val audioQuality: Int? = null,
+    /** The station's dynamic label: what is on air. */
+    val text: String? = null,
     val ensemble: Ensemble? = null,
 )
 
@@ -167,6 +169,7 @@ class DabReceiver(private val listener: Listener) {
                                     .joinToString(" · ")
                             },
                             audioQuality = if (aus + bad > 0) 100 * aus / (aus + bad) else null,
+                            text = pipeline.text,
                             ensemble = pipeline.fic.snapshot(),
                         )
                         notify(s) { listener.onStatus(status) }

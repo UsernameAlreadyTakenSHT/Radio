@@ -204,7 +204,8 @@ private fun NowPlayingBar(vm: RadioViewModel) {
             val state = mode.name + (if (sdr.stereo) " · stereo" else "") + (if (connecting) " · connecting…" else "")
             (rds?.name ?: frequency) to (rds?.text ?: if (rds?.name != null) "$frequency · $state" else state)
         }
-        playingDab != null -> playingDab.label to ("DAB+ · ${playingDab.ensemble}" + (if (connecting) " · connecting…" else ""))
+        playingDab != null -> playingDab.label to
+            (dab.status?.text ?: ("DAB+ · ${playingDab.ensemble}" + (if (connecting) " · connecting…" else "")))
         web != null -> web!!.let { np -> (np.station ?: "Webradio") to (np.error ?: np.title ?: "Webradio") }
         else -> null to null
     }
@@ -750,7 +751,11 @@ private fun DabTab(vm: RadioViewModel) {
                     headlineContent = {
                         Text(st.label, fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal)
                     },
-                    supportingContent = { if (st.bitrateKbps > 0) Text("${st.bitrateKbps} kb/s") },
+                    supportingContent = {
+                        // The station on air shows what it says it plays.
+                        val onAir = d.status?.text.takeIf { playing }
+                        if (onAir != null) Text(onAir) else if (st.bitrateKbps > 0) Text("${st.bitrateKbps} kb/s")
+                    },
                     leadingContent = { StationBadge(st.label, playing) },
                     trailingContent = { Star(fav.key in keys) { vm.toggleFavorite(fav) } },
                     modifier = Modifier.clickable { vm.playDab(st) },
