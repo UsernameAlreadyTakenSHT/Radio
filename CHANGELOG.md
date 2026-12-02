@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.1.2 — 2026-12-02
+
+Tried on an emulator this time: webradio, the Settings page, the DAB scan, DAB+ and classic DAB on a synthetic multiplex, the media controls. FM, AM and DAB still wait for their first real RTL-SDR key.
 
 ### Added
 - **Webradio**: a Filters panel with the genre, any country, the language, a minimum quality and the sort order; the filters are kept between launches. The genres moved from the row under the search into this panel.
