@@ -1,12 +1,17 @@
+<img src="branding/logo.svg" width="96" align="right" alt="">
+
 # Radio
 
 > [!WARNING]
 > For transparency: this project is developed with the help of AI (Claude Code). Review the code accordingly before relying on it.
 
 > [!NOTE]
-> The app is still in testing. DAB+ has only been checked on a synthetic signal so far: expect bugs on a real multiplex, and please report anything you run into.
+> Personal project, still in testing: releases will be published on GitHub, none yet. DAB+ has only been checked on a synthetic signal so far: expect bugs on a real multiplex, and please report anything you run into.
 
 Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and FM / AM / DAB+ through an RTL-SDR USB key.
+
+<a href="https://github.com/UsernameAlreadyTakenSHT/Radio/releases/latest"><img src="branding/get-it-on-github.png" alt="Get it on GitHub" height="55"></a>
+<a href="https://apps.obtainium.imranr.dev/redirect.html?r=obtainium%3A%2F%2Fadd%2Fhttps%3A%2F%2Fgithub.com%2FUsernameAlreadyTakenSHT%2FRadio"><img src="branding/get-it-on-obtainium.png" alt="Get it on Obtainium" height="55"></a>
 
 ## Features
 
