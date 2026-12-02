@@ -1,22 +1,29 @@
 # Radio
 
-Appli Android (7.0 et plus, interface Material 3 Expressive) : webradio, et FM / AM / DAB+ via une clé RTL-SDR.
+> [!WARNING]
+> For transparency: this project is developed with the help of AI (Claude Code). Review the code accordingly before relying on it.
 
-## Sources
+> [!NOTE]
+> The app is still in testing. DAB+ has only been checked on a synthetic signal so far: expect bugs on a real multiplex, and please report anything you run into.
 
-- **Webradio** : annuaire [radio-browser.info](https://www.radio-browser.info), lecture en arrière-plan (Media3), titre en cours.
-- **FM** (87,5–108 MHz) : stéréo (boucle sur le pilote 19 kHz), désaccentuation 50 µs, recherche automatique ⏮ ⏭.
-- **AM** : ondes moyennes au pas de 9 kHz, ondes courtes jusqu'à 30 MHz, largeur de bande 3 / 5 / 8 kHz.
-- **DAB+** : décodeur complet en Kotlin (`dab/`) — synchro OFDM mode I, DQPSK, Viterbi, FIC (noms d'ensemble et de stations), désentrelacement temporel, EEP, superframes (firecode, Reed-Solomon), audio HE-AAC v1/v2 ou AAC-LC par le décodeur d'Android. Recherche sur les 41 canaux de la bande III.
+Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and FM / AM / DAB+ through an RTL-SDR USB key.
 
-Pour toutes : favoris, minuteur de veille, écoute écran éteint (service au premier plan), gain auto ou manuel, Bias-T.
+## Features
 
-## Clé RTL-SDR
+- **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, background playback (Media3), current track title.
+- **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis, automatic seek ⏮ ⏭.
+- **AM**: medium wave on the 9 kHz grid, shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
+- **DAB+**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP, superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Scan of the 41 Band III channels.
+- **Phone's own FM tuner**: on phones that have one, a button opens the maker's FM app (Android offers no public API to drive it).
 
-1. **Sur le téléphone** : l'appli « RTL-SDR driver » (`marto.rtl_tcp_andro`) ouvre la clé et sert `rtl_tcp` sur `127.0.0.1:14423`. Son support du tuner R828S de la V4L n'est pas vérifié.
-2. **Sur un PC** du réseau, avec les pilotes RTL-SDR Blog : `rtl_tcp -a 0.0.0.0 -p 1234`, puis l'adresse du PC dans la carte « Source ».
+For every source: favourites, sleep timer, listening with the screen off (foreground service), automatic or manual gain, Bias-T.
 
-## Essayer sans clé (émulateur)
+## RTL-SDR key
+
+1. **On the phone**: the "RTL-SDR driver" app (`marto.rtl_tcp_andro`) opens the key and serves `rtl_tcp` on `127.0.0.1:14423`. Its support for the V4L's R828D tuner is not verified.
+2. **On a PC** on the network, with the RTL-SDR Blog drivers: `rtl_tcp -a 0.0.0.0 -p 1234`, then the PC's address in the "Source" card.
+
+## Trying it without a key (emulator)
 
 ```
 set DAB_DEMO_IQ=%TEMP%\dab-demo.iq
@@ -24,24 +31,40 @@ gradlew testDebugUnitTest --tests "*DemoSignal*"
 python tools/fake_rtl_tcp.py %TEMP%\dab-demo.iq --only 220352000
 ```
 
-Dans l'appli : DAB+ → Source « Serveur rtl_tcp », adresse `10.0.2.2`, port `1234` → Rechercher. L'« Ensemble Démo » apparaît sur le canal 11C avec 3 stations (audio : silence AAC-LC).
+In the app: DAB+ → Source "Network", address `10.0.2.2`, port `1234` → Scan. "Ensemble Démo" shows up on channel 11C with 3 stations (audio: AAC-LC silence).
 
-## Tests
+## Not yet validated on a real signal
 
-`DabTest` fait passer un ensemble DAB+ synthétique (émetteur `DabTransmitter` : FIC, superframes, entrelacement, OFDM, bruit, 2,3 kHz de décalage) dans le récepteur et vérifie labels et trames audio. `DspTest` couvre FM mono/stéréo et AM.
+DAB+ has only been tested on the synthetic signal: the first real listening will tell whether the standard's conventions are read correctly. The direction of time de-interleaving is detected automatically (3 variants, chosen by the firecode).
+
+## To do
+
+- RDS on FM (station name, text), DLS and slideshow on DAB+.
+- Built-in USB driver (libusb + RTL-SDR Blog's librtlsdr through the NDK), to do without the driver app.
+- Resampling against clock drift between the key and the audio output.
+
+## Privacy
+
+Radio collects nothing: no analytics, no ads, no trackers. FM, AM and DAB+ are demodulated on the phone. The network is used only for webradio (the radio-browser.info directory and the streams you play) and for an `rtl_tcp` server you choose. Favourites and settings stay on the device.
+
+## Build
 
 ```
 set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr
 gradlew assembleDebug testDebugUnitTest
 ```
 
-## Pas encore validé sur un vrai signal
+`DabTest` runs a synthetic DAB+ ensemble (transmitter `DabTransmitter`: FIC, superframes, interleaving, OFDM, noise, 2.3 kHz offset) through the receiver and checks labels and audio frames. `DspTest` covers FM mono/stereo and AM.
 
-Le DAB+ n'a été testé que sur le signal synthétique : la première écoute réelle dira si les conventions de la norme sont bien lues. Le sens du désentrelacement temporel est détecté automatiquement (3 variantes, choix par le firecode).
+## Credits & Licensing
 
-## À faire
+- **Logo icon**: broadcast tower from [Tabler Icons](https://github.com/tabler/tabler-icons) (`building-broadcast-tower-filled`), MIT License.
+- **Webradio directory**: [radio-browser.info](https://www.radio-browser.info), a free community database.
 
-- RDS en FM (nom de station, texte), DLS et diaporama en DAB+.
-- Pilote USB intégré (libusb + librtlsdr RTL-SDR Blog en NDK) pour se passer de l'appli driver.
-- Rééchantillonnage contre la dérive d'horloge clé / audio.
-- Tuner FM intégré de certains anciens téléphones : propre à chaque fabricant, à voir modèle par modèle.
+### Open-source licenses
+
+| Library | Copyright | License |
+|---|---|---|
+| [AndroidX / Jetpack Compose](https://developer.android.com/jetpack) (Material 3, Lifecycle) | The Android Open Source Project | Apache-2.0 |
+| [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer, HLS, session) | The Android Open Source Project | Apache-2.0 |
+| [Kotlin & kotlinx](https://github.com/JetBrains/kotlin) (coroutines) | JetBrains s.r.o. and Kotlin contributors | Apache-2.0 |
