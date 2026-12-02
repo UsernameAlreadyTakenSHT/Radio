@@ -123,6 +123,7 @@ class DabTest {
 
             val received = ArrayList<ByteArray>()
             DabPipeline.preferredVariant = 0
+            DabPipeline.variantKnown = false
             val pipeline = DabPipeline { _, buf, off, len -> received += buf.copyOfRange(off, off + len) }
             pipeline.selectedSid = 0xF201
             receive(out.toByteArray(), pipeline)

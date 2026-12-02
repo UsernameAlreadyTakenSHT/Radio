@@ -58,9 +58,10 @@ class DabPipeline(private val onAu: (AacConfig, ByteArray, Int, Int) -> Unit) {
         for (cif in 0 until 4) {
             val frame = dec.process(soft, FicDecoder.FIC_SOFT_BITS + cif * ModeI.CIF_BITS) ?: continue
             sf.push(frame)
-            if (sf.framesWithoutSync == 0) {
+            if (sf.framesWithoutSync == 0 && sf.goodAus > 0) {
                 preferredVariant = dec.variant
-            } else if (sf.framesWithoutSync > 24) {
+                variantKnown = true
+            } else if (!variantKnown && sf.framesWithoutSync > 24) {
                 dec.switchVariant((dec.variant + 1) % SubchannelDecoder.DELAYS.size)
                 sf.resetSync()
             }
@@ -70,5 +71,12 @@ class DabPipeline(private val onAu: (AacConfig, ByteArray, Int, Int) -> Unit) {
     companion object {
         /** The time-interleaving variant that last gave good superframes. */
         @Volatile var preferredVariant = 0
+
+        /**
+         * Set once a variant has given audio. The variant belongs to the standard, not to a
+         * station: from then on a dropout is only a dropout, and trying the others again
+         * would add a couple of seconds of silence to it.
+         */
+        @Volatile var variantKnown = false
     }
 }
