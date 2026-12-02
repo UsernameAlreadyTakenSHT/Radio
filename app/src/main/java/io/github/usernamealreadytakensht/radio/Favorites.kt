@@ -74,6 +74,11 @@ class Storage(context: Context) {
             .apply()
     }
 
+    /** Whether station logos are fetched (from each station's own site). */
+    var logos: Boolean
+        get() = prefs.getBoolean("logos", true)
+        set(value) = prefs.edit().putBoolean("logos", value).apply()
+
     fun loadFmStations(): List<FmStation> = runCatching {
         val a = JSONArray(prefs.getString("fm", "[]"))
         (0 until a.length()).map { a.getJSONObject(it).let { o -> FmStation(o.getLong("hz"), o.optString("name").ifEmpty { null }) } }

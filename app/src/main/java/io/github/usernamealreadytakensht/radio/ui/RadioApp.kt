@@ -11,6 +11,7 @@ import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +70,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -76,6 +78,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -314,6 +317,26 @@ private fun StationBadge(name: String, highlighted: Boolean) {
     }
 }
 
+/** The station's logo once it has loaded, its initial meanwhile or when it has none. */
+@Composable
+private fun StationLogo(url: String?, name: String, highlighted: Boolean, enabled: Boolean) {
+    val wanted = url.takeIf { enabled }
+    val image by produceState(wanted?.let(Logos::cached), wanted) {
+        if (wanted != null && value == null) value = Logos.load(wanted)
+    }
+    val bitmap = image
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.small),
+        )
+    } else {
+        StationBadge(name, highlighted)
+    }
+}
+
 /** Connected button group: one choice among a few, à la segmented button. */
 @Composable
 private fun <T> ChoiceGroup(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
@@ -396,7 +419,7 @@ private fun WebTab(vm: RadioController) {
                 ListItem(
                     headlineContent = { Text(st.name, fontWeight = if (playing) FontWeight.Bold else null) },
                     supportingContent = { Text(st.details, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingContent = { StationBadge(st.name, playing) },
+                    leadingContent = { StationLogo(st.favicon, st.name, playing, s.logos) },
                     trailingContent = { Star(fav.key in keys) { vm.toggleFavorite(fav) } },
                     modifier = Modifier.clickable { vm.playWeb(st) },
                 )
@@ -684,6 +707,7 @@ private fun GainCard(s: SdrState, vm: RadioController) {
 @Composable
 private fun SettingsTab(vm: RadioController) {
     val s by vm.sdr.collectAsStateWithLifecycle()
+    val web by vm.web.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
@@ -693,6 +717,9 @@ private fun SettingsTab(vm: RadioController) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         SourceCard(s, vm)
+        SectionCard("Webradio") {
+            SwitchRow("Station logos", "Fetched from each station's own website", web.logos, vm::setLogos)
+        }
         SectionCard("FM") {
             SwitchRow("RDS", "Station name and text, when the station sends them", s.rds, vm::setRds)
         }

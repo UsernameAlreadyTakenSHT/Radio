@@ -38,6 +38,8 @@ import kotlin.math.roundToInt
 data class WebState(
     val query: String = "",
     val countryOnly: Boolean = true,
+    /** Show the stations' logos, fetched from their own sites. */
+    val logos: Boolean = true,
     val loading: Boolean = false,
     val stations: List<Station> = emptyList(),
     val error: String? = null,
@@ -196,7 +198,7 @@ class RadioController private constructor(private val app: Application) {
 
     // ---- Webradio ----
 
-    private val _web = MutableStateFlow(WebState())
+    private val _web = MutableStateFlow(WebState(logos = storage.logos))
     val web = _web.asStateFlow()
 
     private val webPlayer = WebPlayer(app)
@@ -218,6 +220,11 @@ class RadioController private constructor(private val app: Application) {
     }
 
     fun setQuery(query: String) = _web.update { it.copy(query = query) }
+
+    fun setLogos(on: Boolean) {
+        storage.logos = on
+        _web.update { it.copy(logos = on) }
+    }
 
     fun setCountryOnly(on: Boolean) {
         _web.update { it.copy(countryOnly = on) }

@@ -47,7 +47,7 @@ DAB+ has only been tested on the synthetic signal: the first real listening will
 
 ## Privacy
 
-Radio collects nothing: no analytics, no ads, no trackers. FM, AM and DAB+ are demodulated on the phone. The network is used only for webradio (the radio-browser.info directory and the streams you play) and for an `rtl_tcp` server you choose. Favourites and settings stay on the device.
+Radio collects nothing: no analytics, no ads, no trackers. FM, AM and DAB+ are demodulated on the phone. The network is used only for webradio (the radio-browser.info directory, the streams you play and, unless turned off in Settings, the logos fetched from the stations' own sites) and for an `rtl_tcp` server you choose. Favourites and settings stay on the device.
 
 ## Build
 
