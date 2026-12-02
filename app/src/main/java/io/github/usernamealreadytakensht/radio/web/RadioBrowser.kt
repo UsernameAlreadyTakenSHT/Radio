@@ -43,11 +43,19 @@ object RadioBrowser {
         return (listed.shuffled() + KNOWN).distinct()
     }
 
-    suspend fun search(name: String, countryCode: String?): List<Station> = withContext(Dispatchers.IO) {
+    /** The directory's most used tags that name a genre, as it spells them. */
+    val GENRES = listOf(
+        "pop", "rock", "news", "talk", "jazz", "classical", "electronic", "dance", "hip hop", "oldies",
+        "80s", "90s", "metal", "country", "reggae", "latin", "folk", "soul", "blues", "chillout", "sports",
+    )
+
+    /** Most listened stations first; [tag] is a genre such as "jazz". */
+    suspend fun search(name: String, countryCode: String?, tag: String? = null): List<Station> = withContext(Dispatchers.IO) {
         val params = buildString {
             append("hidebroken=true&order=clickcount&reverse=true&limit=100")
             if (name.isNotBlank()) append("&name=").append(URLEncoder.encode(name.trim(), "UTF-8"))
             if (countryCode != null) append("&countrycode=").append(countryCode)
+            if (tag != null) append("&tag=").append(URLEncoder.encode(tag, "UTF-8"))
         }
         val list = servers ?: lookUpServers()
         var failure: Exception? = null

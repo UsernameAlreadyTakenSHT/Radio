@@ -38,6 +38,8 @@ import kotlin.math.roundToInt
 data class WebState(
     val query: String = "",
     val countryOnly: Boolean = true,
+    /** Genre to browse, one of [RadioBrowser.GENRES], or null for all. */
+    val genre: String? = null,
     /** Show the stations' logos, fetched from their own sites. */
     val logos: Boolean = true,
     val loading: Boolean = false,
@@ -221,6 +223,12 @@ class RadioController private constructor(private val app: Application) {
 
     fun setQuery(query: String) = _web.update { it.copy(query = query) }
 
+    /** Picks a genre, or drops it when it is the current one. */
+    fun toggleGenre(genre: String) {
+        _web.update { it.copy(genre = genre.takeIf { g -> g != it.genre }) }
+        search()
+    }
+
     fun setLogos(on: Boolean) {
         storage.logos = on
         _web.update { it.copy(logos = on) }
@@ -237,7 +245,7 @@ class RadioController private constructor(private val app: Application) {
         searchJob = scope.launch {
             _web.update { it.copy(loading = true, error = null) }
             try {
-                val stations = RadioBrowser.search(s.query, if (s.countryOnly) Locale.getDefault().country.ifEmpty { null } else null)
+                val stations = RadioBrowser.search(s.query, if (s.countryOnly) Locale.getDefault().country.ifEmpty { null } else null, s.genre)
                 _web.update { it.copy(loading = false, stations = stations) }
             } catch (e: CancellationException) {
                 throw e

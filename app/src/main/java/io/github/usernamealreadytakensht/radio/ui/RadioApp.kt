@@ -42,6 +42,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -102,6 +103,7 @@ import io.github.usernamealreadytakensht.radio.dialBand
 import io.github.usernamealreadytakensht.radio.tuningBand
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
+import io.github.usernamealreadytakensht.radio.web.RadioBrowser
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -406,12 +408,27 @@ private fun WebTab(vm: RadioController) {
         Box(Modifier.padding(horizontal = 16.dp)) {
             ChoiceGroup(listOf(true, false), s.countryOnly, { if (it) Locale.getDefault().displayCountry.ifEmpty { "My country" } else "World" }, vm::setCountryOnly)
         }
-        Spacer(Modifier.size(8.dp))
+        // Genres: one at a time, a second tap drops it.
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(RadioBrowser.GENRES) { genre ->
+                FilterChip(
+                    selected = s.genre == genre,
+                    onClick = { vm.toggleGenre(genre) },
+                    label = { Text(genre.replaceFirstChar { it.uppercase() }) },
+                )
+            }
+        }
         FavoritesRow(favorites.filterIsInstance<Favorite.Web>(), vm::playFavorite)
         if (s.loading) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
         }
         s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+        if (!s.loading && s.error == null && s.stations.isEmpty()) {
+            Text("No station matches.", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(s.stations, key = { it.uuid }) { st ->
                 val fav = Favorite.Web(st)
