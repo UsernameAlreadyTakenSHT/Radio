@@ -117,6 +117,7 @@ import io.github.usernamealreadytakensht.radio.tuningBand
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import io.github.usernamealreadytakensht.radio.web.ProxyType
+import io.github.usernamealreadytakensht.radio.RECENT_STATIONS
 import io.github.usernamealreadytakensht.radio.web.RadioBrowser
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -292,56 +293,20 @@ private fun SleepTimerButton(sleepAt: Long?, onSet: (Int?) -> Unit) {
     }
 }
 
-/** Favourites of one source, as chips; a tap plays, a long press offers to remove. */
+/** The button that opens the favourites of one source, when there are any. */
 @Composable
-private fun FavoritesRow(favorites: List<Favorite>, onPlay: (Favorite) -> Unit, onRemove: (Favorite) -> Unit) {
+private fun FavoritesButton(favorites: List<Favorite>, vm: RadioController, logos: Boolean = false, modifier: Modifier = Modifier) {
     if (favorites.isEmpty()) return
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(favorites, key = { it.key }) { f -> FavoriteChip(f, onPlay, onRemove) }
-    }
-}
-
-/** Looks like an assist chip, which has no long press of its own. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun FavoriteChip(f: Favorite, onPlay: (Favorite) -> Unit, onRemove: (Favorite) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(8.dp)
-    Box {
-        Row(
-            Modifier
-                .heightIn(min = 32.dp)
-                .clip(shape)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                .combinedClickable(
-                    role = Role.Button,
-                    onLongClickLabel = "Remove from favourites",
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menu = true
-                    },
-                    onClick = { onPlay(f) },
-                )
-                .padding(start = 8.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(RadioIcons.Star, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text("Remove from favourites") },
-                onClick = {
-                    menu = false
-                    onRemove(f)
-                },
-            )
-        }
+    var open by rememberSaveable { mutableStateOf(false) }
+    Box(modifier) { ListButton(RadioIcons.Star, "Favourites", favorites.size) { open = true } }
+    if (open) {
+        StationSheet(
+            title = "Favourites",
+            entries = favorites.map { it.entry(vm::playFavorite, vm::toggleFavorite) },
+            logos = logos,
+            removeLabel = "Remove from favourites",
+            onDismiss = { open = false },
+        )
     }
 }
 
@@ -358,7 +323,7 @@ private fun Star(on: Boolean, onToggle: () -> Unit) {
 
 /** A round "avatar" in an Expressive shape, with the station's initial. */
 @Composable
-private fun StationBadge(name: String, highlighted: Boolean) {
+internal fun StationBadge(name: String, highlighted: Boolean) {
     val shape = if (highlighted) MaterialShapes.Sunny else MaterialShapes.Cookie9Sided
     Box(
         Modifier.size(40.dp).clip(shape.toShape()).background(
@@ -376,7 +341,7 @@ private fun StationBadge(name: String, highlighted: Boolean) {
 
 /** The station's logo once it has loaded, its initial meanwhile or when it has none. */
 @Composable
-private fun StationLogo(url: String?, name: String, highlighted: Boolean, enabled: Boolean) {
+internal fun StationLogo(url: String?, name: String, highlighted: Boolean, enabled: Boolean) {
     val wanted = url.takeIf { enabled }
     val image by produceState(wanted?.let(Logos::cached), wanted) {
         if (wanted != null && value == null) value = Logos.load(wanted)
@@ -440,7 +405,9 @@ private fun WebTab(vm: RadioController) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val now by vm.nowPlaying.collectAsStateWithLifecycle()
     val keys = favorites.map { it.key }.toSet()
+    val recents by vm.recents.collectAsStateWithLifecycle()
     var filters by rememberSaveable { mutableStateOf(false) }
+    var recent by rememberSaveable { mutableStateOf(false) }
     if (filters) WebFiltersSheet(s, vm) { filters = false }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -472,7 +439,23 @@ private fun WebTab(vm: RadioController) {
                 FilledTonalIconButton(onClick = { filters = true }) { Icon(RadioIcons.Filter, contentDescription = "Filters") }
             }
         }
-        FavoritesRow(favorites.filterIsInstance<Favorite.Web>(), vm::playFavorite, vm::toggleFavorite)
+        val webFavorites = favorites.filterIsInstance<Favorite.Web>()
+        if (webFavorites.isNotEmpty() || recents.isNotEmpty()) {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FavoritesButton(webFavorites, vm, s.logos)
+                if (recents.isNotEmpty()) ListButton(RadioIcons.History, "Recent", recents.size) { recent = true }
+            }
+        }
+        if (recent) {
+            StationSheet(
+                title = "Recent stations",
+                entries = recents.map { it.entry(vm::playWeb, vm::removeRecent) },
+                logos = s.logos,
+                removeLabel = "Remove from the recent stations",
+                onDismiss = { recent = false },
+                onClear = vm::clearRecents,
+            )
+        }
         if (s.loading) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
         }
@@ -514,7 +497,7 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        FavoritesRow(favorites.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode }, vm::playFavorite, vm::toggleFavorite)
+        FavoritesButton(favorites.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode }, vm, modifier = Modifier.padding(horizontal = 16.dp))
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // The tuner: big frequency, transport controls, dial.
             Card(
@@ -788,6 +771,7 @@ private fun SettingsTab(vm: RadioController) {
         SourceCard(s, vm)
         SectionCard("Webradio") {
             SwitchRow("Station logos", "Fetched from each station's own website", web.logos, vm::setLogos)
+            SwitchRow("Recent stations", "Keeps the last $RECENT_STATIONS stations listened to, on this phone", web.recent, vm::setRecent)
             Text("Proxy", style = MaterialTheme.typography.titleSmall)
             ChoiceGroup(ProxyType.entries, web.proxy.type, { it.label }, vm::setProxyType)
             if (web.proxy.type != ProxyType.NONE) {
@@ -878,7 +862,7 @@ private fun DabTab(vm: RadioController) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                FavoritesRow(favorites.filterIsInstance<Favorite.Dab>(), vm::playFavorite, vm::toggleFavorite)
+                FavoritesButton(favorites.filterIsInstance<Favorite.Dab>(), vm, modifier = Modifier.padding(horizontal = 16.dp))
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(

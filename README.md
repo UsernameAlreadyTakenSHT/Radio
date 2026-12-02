@@ -18,7 +18,7 @@ Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and 
 
 ## Features
 
-- **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, filters (genre, country, language, quality, sort order), station logos, background playback (Media3), current track title, reconnection when the stream drops, optional HTTP or SOCKS5 proxy, cache of logos and station lists.
+- **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, filters (genre, country, language, quality, sort order), station logos, background playback (Media3), current track title, reconnection when the stream drops, recent stations, optional HTTP or SOCKS5 proxy, cache of logos and station lists.
 - **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis (75 µs in the Americas), automatic seek ⏮ ⏭, RDS station name and text, scan of the band.
 - **AM**: medium wave on the 9 kHz grid (10 kHz in the Americas), shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
 - **DAB+ and classic DAB**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP and UEP protection, dynamic label (title, artist), slideshow (the pictures stations send: cover, logo). DAB+: superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Classic DAB: MPEG Layer II audio at 48 or 24 kHz, decoded in Kotlin. Scan of the 41 Band III channels.
@@ -47,7 +47,7 @@ DAB+ has only been tested on the synthetic signal: the first real listening will
 
 ## Privacy
 
-Radio collects nothing: no analytics, no ads, no trackers. FM, AM and DAB+ are demodulated on the phone. The network is used only for webradio (the radio-browser.info directory, the streams you play and, unless turned off in Settings, the logos fetched from the stations' own sites) and for an `rtl_tcp` server you choose. Favourites and settings stay on the device, and so does the cache of logos and station lists, which Settings can clear.
+Radio collects nothing: no analytics, no ads, no trackers. FM, AM and DAB+ are demodulated on the phone. The network is used only for webradio (the radio-browser.info directory, the streams you play and, unless turned off in Settings, the logos fetched from the stations' own sites) and for an `rtl_tcp` server you choose. Favourites, recent stations and settings stay on the device, and so does the cache of logos and station lists, which Settings can clear.
 
 ## Build
 

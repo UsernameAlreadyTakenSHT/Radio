@@ -82,6 +82,23 @@ class Storage(context: Context) {
         get() = prefs.getBoolean("logos", true)
         set(value) = prefs.edit().putBoolean("logos", value).apply()
 
+    /** Whether the webradio stations listened to are remembered. */
+    var recent: Boolean
+        get() = prefs.getBoolean("recent", true)
+        set(value) = prefs.edit().putBoolean("recent", value).apply()
+
+    /** The webradio stations listened to last, the latest first. */
+    fun loadRecents(): List<Station> = runCatching {
+        val a = JSONArray(prefs.getString("recentStations", "[]"))
+        (0 until a.length()).mapNotNull { (parseFavorite(a.getJSONObject(it)) as? Favorite.Web)?.station }
+    }.getOrDefault(emptyList())
+
+    fun saveRecents(list: List<Station>) {
+        val a = JSONArray()
+        list.forEach { a.put(favoriteJson(Favorite.Web(it))) }
+        prefs.edit().putString("recentStations", a.toString()).apply()
+    }
+
     /** Whether the pictures DAB+ stations send are received and shown. */
     var slideshow: Boolean
         get() = prefs.getBoolean("slideshow", true)

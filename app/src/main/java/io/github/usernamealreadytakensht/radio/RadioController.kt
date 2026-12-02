@@ -50,6 +50,12 @@ import kotlin.math.roundToInt
 fun countryName(code: String): String =
     runCatching { Locale.Builder().setRegion(code).build().displayCountry }.getOrDefault("").ifEmpty { code.ifEmpty { "My country" } }
 
+/** How many recent webradio stations are kept. */
+const val RECENT_STATIONS = 15
+
+/** How long a webradio station must play to count as listened to. */
+private const val RECENT_AFTER_MS = 10_000L
+
 data class WebState(
     val query: String = "",
     /** Only the stations of [countryCode], or those of the whole world. */
@@ -73,6 +79,8 @@ data class WebState(
     val genre: String? = null,
     /** Show the stations' logos, fetched from their own sites. */
     val logos: Boolean = true,
+    /** Remember the stations listened to, see [RadioController.recents]. */
+    val recent: Boolean = true,
     val loading: Boolean = false,
     val stations: List<Station> = emptyList(),
     val error: String? = null,
@@ -245,7 +253,7 @@ class RadioController private constructor(private val app: Application) {
 
     // ---- Webradio ----
 
-    private val _web = MutableStateFlow(storage.loadWebFilters(WebState(logos = storage.logos, proxy = storage.loadProxy())))
+    private val _web = MutableStateFlow(storage.loadWebFilters(WebState(logos = storage.logos, recent = storage.recent, proxy = storage.loadProxy())))
     val web = _web.asStateFlow()
 
     private val webPlayer = WebPlayer(app)
@@ -409,6 +417,45 @@ class RadioController private constructor(private val app: Application) {
         stopSdr()
         stopDab()
         webPlayer.play(station)
+        // Listened to for a while, without an error: worth remembering. A station only tried is not.
+        recentJob?.cancel()
+        if (_web.value.recent) {
+            recentJob = scope.launch {
+                delay(RECENT_AFTER_MS)
+                val now = nowPlaying.value
+                if (now?.station == station.name && now.error == null) {
+                    val list = _recents.updateAndGet { old -> (listOf(station) + old.filterNot { it.uuid == station.uuid }).take(RECENT_STATIONS) }
+                    storage.saveRecents(list)
+                }
+            }
+        }
+    }
+
+    // ---- Recent webradio stations ----
+
+    private val _recents = MutableStateFlow(if (storage.recent) storage.loadRecents() else emptyList())
+
+    /** The webradio stations listened to last, the latest first. */
+    val recents = _recents.asStateFlow()
+    private var recentJob: Job? = null
+
+    fun removeRecent(station: Station) {
+        storage.saveRecents(_recents.updateAndGet { list -> list.filterNot { it.uuid == station.uuid } })
+    }
+
+    fun clearRecents() {
+        _recents.value = emptyList()
+        storage.saveRecents(emptyList())
+    }
+
+    /** Turned off, the list is forgotten. */
+    fun setRecent(on: Boolean) {
+        storage.recent = on
+        _web.update { it.copy(recent = on) }
+        if (!on) {
+            recentJob?.cancel()
+            clearRecents()
+        }
     }
 
     // ---- Connection to the key ----
