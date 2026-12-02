@@ -3,6 +3,7 @@ package io.github.usernamealreadytakensht.radio.web
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -74,8 +75,23 @@ object RadioBrowser {
         "80s", "90s", "metal", "country", "reggae", "latin", "folk", "soul", "blues", "chillout", "sports",
     )
 
-    /** The first hundred stations that match [name] and [filters], in the order they ask for. */
+    /**
+     * The first hundred stations that match [name] and [filters], in the order they ask for.
+     * The answer is kept, see [savedSearch].
+     */
     suspend fun search(name: String, filters: StationFilters): List<Station> = withContext(Dispatchers.IO) {
+        val path = searchPath(name, filters)
+        val stations = parse(request(path))
+        WebCache.directory?.write(path, encode(stations).toByteArray())
+        stations
+    }
+
+    /** What the same search answered last time, however old: to show at once, or without network. */
+    suspend fun savedSearch(name: String, filters: StationFilters): List<Station>? = withContext(Dispatchers.IO) {
+        WebCache.directory?.read(searchPath(name, filters))?.let { runCatching { parse(JSONArray(String(it))) }.getOrNull() }
+    }
+
+    private fun searchPath(name: String, filters: StationFilters): String {
         val params = buildString {
             append("hidebroken=true&limit=100&order=").append(filters.order.param).append("&reverse=").append(filters.order.reverse)
             if (name.isNotBlank()) append("&name=").append(URLEncoder.encode(name.trim(), "UTF-8"))
@@ -84,12 +100,35 @@ object RadioBrowser {
             if (filters.language != null) append("&language=").append(URLEncoder.encode(filters.language, "UTF-8"))
             if (filters.minBitrate > 0) append("&bitrateMin=").append(filters.minBitrate)
         }
-        parse(request("stations/search?$params"))
+        return "stations/search?$params"
+    }
+
+    /** Only what [parse] reads, a quarter of what the directory sends. */
+    private fun encode(stations: List<Station>): String {
+        val array = JSONArray()
+        for (s in stations) {
+            array.put(
+                JSONObject().put("stationuuid", s.uuid).put("name", s.name).put("url", s.url).put("favicon", s.favicon ?: "")
+                    .put("tags", s.tags).put("codec", s.codec).put("bitrate", s.bitrate),
+            )
+        }
+        return array.toString()
+    }
+
+    /** A list that hardly changes: asked once a week, and the old answer serves when the directory is down. */
+    private fun list(path: String): JSONArray {
+        val cache = WebCache.directory
+        cache?.read(path, WebCache.LIST_AGE_MS)?.let { fresh -> runCatching { return JSONArray(String(fresh)) } }
+        return try {
+            request(path).also { cache?.write(path, it.toString().toByteArray()) }
+        } catch (e: Exception) {
+            cache?.read(path)?.let { old -> runCatching { JSONArray(String(old)) }.getOrNull() } ?: throw e
+        }
     }
 
     /** The countries that have stations, with how many. */
     suspend fun countries(): List<Country> = withContext(Dispatchers.IO) {
-        val array = request("countries?hidebroken=true")
+        val array = list("countries?hidebroken=true")
         (0 until array.length()).mapNotNull { k ->
             val o = array.getJSONObject(k)
             val code = o.optString("iso_3166_1").uppercase()
@@ -99,7 +138,7 @@ object RadioBrowser {
 
     /** The languages most stations broadcast in, as the directory spells them, the most used first. */
     suspend fun languages(): List<String> = withContext(Dispatchers.IO) {
-        val array = request("languages?hidebroken=true&order=stationcount&reverse=true&limit=80")
+        val array = list("languages?hidebroken=true&order=stationcount&reverse=true&limit=80")
         (0 until array.length()).map { array.getJSONObject(it).optString("name").trim() }.filter { it.isNotEmpty() }.distinct()
     }
 

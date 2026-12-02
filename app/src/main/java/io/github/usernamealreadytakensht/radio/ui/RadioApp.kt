@@ -58,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -123,6 +124,12 @@ private val TABS = listOf(
     Dest("Settings", RadioIcons.Tune),
 )
 
+
+internal fun formatSize(bytes: Long): String = when {
+    bytes <= 0 -> "empty"
+    bytes < 1024 * 1024 -> "${maxOf(1, bytes / 1024)} kB"
+    else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
 
 fun formatFrequency(mode: SdrMode, hz: Long): String = when (mode) {
     SdrMode.FM -> String.format(Locale.US, "%.1f MHz", hz / 1e6)
@@ -760,6 +767,19 @@ private fun SettingsTab(vm: RadioController) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            LaunchedEffect(Unit) { vm.refreshCacheSize() }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Cache")
+                    Text(
+                        "Logos and station lists kept on the phone: ${formatSize(web.cacheBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = vm::clearCache, enabled = web.cacheBytes > 0) { Text("Clear") }
+            }
         }
         SectionCard("FM") {
             SwitchRow("RDS", "Station name and text, when the station sends them", s.rds, vm::setRds)

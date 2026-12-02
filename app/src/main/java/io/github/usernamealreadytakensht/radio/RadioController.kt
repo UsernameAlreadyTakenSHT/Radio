@@ -24,10 +24,13 @@ import io.github.usernamealreadytakensht.radio.web.ProxyType
 import io.github.usernamealreadytakensht.radio.web.Station
 import io.github.usernamealreadytakensht.radio.web.StationFilters
 import io.github.usernamealreadytakensht.radio.web.StationOrder
+import io.github.usernamealreadytakensht.radio.web.WebCache
 import io.github.usernamealreadytakensht.radio.web.WebProxy
+import io.github.usernamealreadytakensht.radio.ui.Logos
 import io.github.usernamealreadytakensht.radio.web.WebPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -62,6 +65,8 @@ data class WebState(
     val listsLoading: Boolean = false,
     /** Where web traffic goes through, see [WebProxy]. */
     val proxy: ProxyConfig = ProxyConfig(),
+    /** Size of the logos and directory answers kept on the device, see [WebCache]. */
+    val cacheBytes: Long = 0,
     /** Genre to browse, one of [RadioBrowser.GENRES], or null for all. */
     val genre: String? = null,
     /** Show the stations' logos, fetched from their own sites. */
@@ -245,6 +250,7 @@ class RadioController private constructor(private val app: Application) {
     init {
         // Before the first connection.
         WebProxy.install(_web.value.proxy)
+        WebCache.init(app.cacheDir)
         search()
         scope.launch {
             ListeningService.commands.collect {
@@ -265,6 +271,22 @@ class RadioController private constructor(private val app: Application) {
     fun setLogos(on: Boolean) {
         storage.logos = on
         _web.update { it.copy(logos = on) }
+    }
+
+    /** Measures the cache, for the Settings page. */
+    fun refreshCacheSize() {
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) { WebCache.size() }
+            _web.update { it.copy(cacheBytes = bytes) }
+        }
+    }
+
+    fun clearCache() {
+        scope.launch {
+            withContext(Dispatchers.IO) { WebCache.clear() }
+            Logos.forget()
+            _web.update { it.copy(cacheBytes = 0, countries = emptyList(), languages = emptyList()) }
+        }
     }
 
     /** Another kind of proxy: its usual port comes with it, unless one was typed. */
@@ -322,23 +344,25 @@ class RadioController private constructor(private val app: Application) {
         val s = _web.value
         searchJob = scope.launch {
             _web.update { it.copy(loading = true, error = null) }
+            val filters = StationFilters(
+                countryCode = s.countryCode.takeIf { s.countryOnly && it.isNotEmpty() },
+                tag = s.genre,
+                language = s.language,
+                minBitrate = s.minBitrate,
+                order = s.order,
+            )
+            // What this search gave last time shows at once; the directory's answer replaces it.
+            val saved = RadioBrowser.savedSearch(s.query, filters)
+            if (saved != null) _web.update { it.copy(stations = saved) }
             try {
-                val stations = RadioBrowser.search(
-                    s.query,
-                    StationFilters(
-                        countryCode = s.countryCode.takeIf { s.countryOnly && it.isNotEmpty() },
-                        tag = s.genre,
-                        language = s.language,
-                        minBitrate = s.minBitrate,
-                        order = s.order,
-                    ),
-                )
+                val stations = RadioBrowser.search(s.query, filters)
                 _web.update { it.copy(loading = false, stations = stations) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val through = if (WebProxy.active) " through the proxy" else ""
-                _web.update { it.copy(loading = false, error = "Station directory unreachable$through: ${e.message}") }
+                val kept = if (saved != null) " Showing the list saved earlier." else ""
+                _web.update { it.copy(loading = false, error = "Station directory unreachable$through: ${e.message}.$kept") }
             }
         }
     }
