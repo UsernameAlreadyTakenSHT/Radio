@@ -14,7 +14,8 @@ class AacPlayer(val config: AacConfig) {
     private var track: AudioTrack? = null
     private var pts = 0L
 
-    var errors = 0
+    /** The decoder gave up: it stays unusable, the receiver replaces this player. */
+    var failed = false
         private set
 
     init {
@@ -37,7 +38,7 @@ class AacPlayer(val config: AacConfig) {
             }
             drain()
         } catch (e: IllegalStateException) {
-            errors++
+            failed = true
         }
     }
 

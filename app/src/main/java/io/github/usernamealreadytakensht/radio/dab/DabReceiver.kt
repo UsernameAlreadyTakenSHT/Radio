@@ -88,10 +88,20 @@ class DabReceiver(private val listener: Listener) {
                 c.setDirectSampling(0)
                 c.setBiasTee(s.biasTee)
 
+                var playerStarted = 0L
                 val pipeline = DabPipeline { cfg, buf, off, len ->
-                    val p = player?.takeIf { it.config == cfg } ?: run {
+                    val now = SystemClock.elapsedRealtime()
+                    var p = player?.takeIf { it.config == cfg }
+                    // A decoder that failed is replaced, once a second at most.
+                    if (p != null && p.failed) {
+                        if (now - playerStarted < 1000) return@DabPipeline
+                        p = null
+                    }
+                    if (p == null) {
                         player?.release()
-                        AacPlayer(cfg).also { player = it }
+                        player = null
+                        playerStarted = now
+                        p = AacPlayer(cfg).also { player = it }
                     }
                     p.decode(buf, off, len)
                 }
