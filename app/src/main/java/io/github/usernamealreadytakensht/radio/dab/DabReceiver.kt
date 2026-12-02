@@ -6,7 +6,7 @@ import io.github.usernamealreadytakensht.radio.sdr.RtlTcpClient
 import io.github.usernamealreadytakensht.radio.sdr.describeReceiverError
 import java.util.concurrent.atomic.AtomicReference
 
-/** What the DAB+ receiver hears, reported a few times per second. */
+/** What the DAB receiver hears, reported a few times per second. */
 data class DabStatus(
     val channel: String,
     val synced: Boolean = false,
@@ -14,7 +14,7 @@ data class DabStatus(
     /** Share of FIBs with a good CRC, 0–100. */
     val ficQuality: Int = 0,
     val audio: String? = null,
-    /** Share of access units with a good CRC, 0–100; null before the first superframe. */
+    /** Share of audio frames with a good CRC, 0–100; null before the first one. */
     val audioQuality: Int? = null,
     /** The station's dynamic label: what is on air. */
     val text: String? = null,
@@ -90,6 +90,7 @@ class DabReceiver(private val listener: Listener) {
     private fun run(s: Session) {
         var error: String? = null
         var player: AacPlayer? = null
+        var pcm: PcmPlayer? = null
         try {
             RtlTcpClient(s.host, s.port).use { c ->
                 s.client = c
@@ -99,7 +100,14 @@ class DabReceiver(private val listener: Listener) {
                 c.setBiasTee(s.biasTee)
 
                 var playerStarted = 0L
-                val pipeline = DabPipeline { cfg, buf, off, len ->
+                val pipeline = DabPipeline(onPcm = { samples, count, rate ->
+                    // Classic DAB: decoded already, 48 or 24 kHz.
+                    val p = pcm?.takeIf { it.rate == rate } ?: run {
+                        pcm?.release()
+                        PcmPlayer(rate).also { pcm = it }
+                    }
+                    p.write(samples, count)
+                }) { cfg, buf, off, len ->
                     val now = SystemClock.elapsedRealtime()
                     var p = player?.takeIf { it.config == cfg }
                     // A decoder that failed is replaced, once a second at most.
@@ -139,6 +147,8 @@ class DabReceiver(private val listener: Listener) {
                         if (pipeline.selectedSid != t.sid) {
                             player?.release()
                             player = null
+                            pcm?.release()
+                            pcm = null
                             lastAus = 0; lastBad = 0
                         }
                         pipeline.selectedSid = t.sid
@@ -173,8 +183,8 @@ class DabReceiver(private val listener: Listener) {
                             synced = pipeline.synced,
                             snrDb = pipeline.snrDb,
                             ficQuality = if (fibs > 0) 100 * good / fibs else 0,
-                            audio = pipeline.audioConfig?.let { cfg ->
-                                listOfNotNull(cfg.description, pipeline.subchannel?.let { "${it.bitrateKbps} kb/s" })
+                            audio = pipeline.audioDescription?.let { description ->
+                                listOfNotNull(description, pipeline.subchannel?.let { "${it.bitrateKbps} kb/s" })
                                     .joinToString(" · ")
                             },
                             audioQuality = if (aus + bad > 0) 100 * aus / (aus + bad) else null,
@@ -190,6 +200,7 @@ class DabReceiver(private val listener: Listener) {
         } finally {
             s.client = null
             player?.release()
+            pcm?.release()
             notify(s) {
                 session = null
                 listener.onStopped(error)

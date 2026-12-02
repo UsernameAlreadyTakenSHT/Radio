@@ -1,7 +1,5 @@
 package io.github.usernamealreadytakensht.radio.dab
 
-import android.media.AudioAttributes
-import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
@@ -68,27 +66,7 @@ class AacPlayer(val config: AacConfig) {
     private fun newTrack(format: MediaFormat): AudioTrack {
         val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        val mask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
-        val min = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT)
-        return AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build(),
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(rate)
-                    .setChannelMask(mask)
-                    .build(),
-            )
-            // About half a second: DAB+ delivers audio in 120 ms bursts.
-            .setBufferSizeInBytes(maxOf(min * 4, rate * channels))
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-            .also { it.play() }
+        return newDabTrack(rate, channels)
     }
 
     fun release() {

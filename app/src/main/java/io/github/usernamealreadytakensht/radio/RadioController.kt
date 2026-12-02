@@ -728,7 +728,7 @@ class RadioController private constructor(private val app: Application) {
                     }
                 }
                 val e = _dab.value.status?.ensemble
-                for (s in e?.services.orEmpty().filter { it.dabPlus }) {
+                for (s in e?.services.orEmpty()) {
                     found += DabStation(channel.name, e?.label ?: channel.name, s.sid, s.label, e?.subchannels?.get(s.subchannelId)?.bitrateKbps ?: 0)
                 }
                 scanned += channel.name

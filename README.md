@@ -21,7 +21,7 @@ Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and 
 - **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, browsing by genre, station logos, background playback (Media3), current track title, reconnection when the stream drops.
 - **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis (75 µs in the Americas), automatic seek ⏮ ⏭, RDS station name and text, scan of the band.
 - **AM**: medium wave on the 9 kHz grid (10 kHz in the Americas), shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
-- **DAB+**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP, superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder, dynamic label (title, artist). Scan of the 41 Band III channels.
+- **DAB+ and classic DAB**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP and UEP protection, dynamic label (title, artist). DAB+: superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Classic DAB: MPEG Layer II audio at 48 or 24 kHz, decoded in Kotlin. Scan of the 41 Band III channels.
 - **Phone's own FM tuner**: on phones that have one, a button opens the maker's FM app (Android offers no public API to drive it).
 
 For every source: favourites, sleep timer, listening with the screen off or the app swiped away (foreground service), previous / stop / next from the notification, the lock screen and headsets, resume after a call, automatic or manual gain, Bias-T, frequency correction. The key and the region are set on the Settings page.
@@ -43,7 +43,7 @@ In the app: Settings → Source "Network", address `10.0.2.2`, port `1234`, then
 
 ## Not yet validated on a real signal
 
-DAB+ has only been tested on the synthetic signal: the first real listening will tell whether the standard's conventions are read correctly. The direction of time de-interleaving is detected automatically (3 variants, chosen by the firecode).
+DAB+ has only been tested on the synthetic signal: the first real listening will tell whether the standard's conventions are read correctly. The direction of time de-interleaving is detected automatically (3 variants, chosen by the firecode, or by the audio frames' CRC for classic DAB). The MPEG Layer II decoder itself gives the same samples as ffmpeg's on real files.
 
 ## Privacy
 
@@ -56,12 +56,13 @@ set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr
 gradlew assembleDebug testDebugUnitTest
 ```
 
-`DabTest` runs a synthetic DAB+ ensemble (transmitter `DabTransmitter`: FIC, superframes, interleaving, OFDM, noise, 2.3 kHz offset) through the receiver and checks labels and audio frames. `DspTest` covers FM mono/stereo and AM, `RdsTest` an FM signal carrying RDS, `PadTest` the DAB+ dynamic label.
+`DabTest` runs a synthetic DAB+ ensemble (transmitter `DabTransmitter`: FIC, superframes, interleaving, OFDM, noise, 2.3 kHz offset) through the receiver and checks labels and audio frames. `DspTest` covers FM mono/stereo and AM, `RdsTest` an FM signal carrying RDS, `PadTest` the DAB+ dynamic label, `Mp2Test` the MPEG Layer II decoder against files encoded and decoded by ffmpeg.
 
 ## Credits & Licensing
 
 - **Logo icon**: broadcast tower from [Tabler Icons](https://github.com/tabler/tabler-icons) (`building-broadcast-tower-filled`), MIT License.
 - **Webradio directory**: [radio-browser.info](https://www.radio-browser.info), a free community database.
+- **MPEG Layer II decoder** (`dab/Mp2.kt`): Kotlin port, altered, of [kjmp2](https://keyj.emphy.de/kjmp2/) by Martin J. Fiedler, zlib license.
 
 ### Open-source licenses
 

@@ -3,9 +3,10 @@ package io.github.usernamealreadytakensht.radio.dab
 import io.github.usernamealreadytakensht.radio.ebuLatinChar
 
 /**
- * Programme Associated Data of a DAB+ service, reduced to the dynamic label: the line of text
+ * Programme Associated Data of a service, reduced to the dynamic label: the line of text
  * (title, artist, programme) sent along with the audio.
  *
+ * A classic DAB audio frame ends with the X-PAD, the scale factor CRCs and the two F-PAD bytes.
  * Each AAC access unit may start with a data stream element holding the PAD (ETSI TS 102 563
  * §5.4.3): the X-PAD bytes in reverse order, then the two F-PAD bytes. The X-PAD is cut into
  * sub-fields announced by contents indicators (EN 300 401 §7.4); application types 2 and 3 are
@@ -46,17 +47,30 @@ class PadDecoder {
             start++
         }
         if (count < 2 || start + count > from + length) return
-        pushPad(au, start, count)
+        pushPad(au, start + count - 3, count - 2, start + count - 2)
     }
 
-    private fun pushPad(b: ByteArray, start: Int, count: Int) {
-        val f0 = b[start + count - 2].toInt() and 0xFF
-        val f1 = b[start + count - 1].toInt() and 0xFF
+    /**
+     * Takes the PAD at the end of the MPEG Layer II frame of [length] bytes in [frame], which
+     * has [scfCrcBytes] bytes of scale factor CRC between the X-PAD and the F-PAD.
+     */
+    fun pushFrame(frame: ByteArray, length: Int, scfCrcBytes: Int) {
+        val last = length - 3 - scfCrcBytes
+        if (last >= 0) pushPad(frame, last, last + 1, length - 2)
+    }
+
+    /**
+     * The X-PAD, read backwards from [last] over at most [room] bytes, and the two F-PAD bytes
+     * at [fpad].
+     */
+    private fun pushPad(b: ByteArray, last: Int, room: Int, fpad: Int) {
+        val f0 = b[fpad].toInt() and 0xFF
+        val f1 = b[fpad + 1].toInt() and 0xFF
         if (f0 shr 6 != 0) return
         val indicator = (f0 shr 4) and 3
         val hasContents = f1 and 0x02 != 0
-        val available = minOf(count - 2, xpad.size)
-        for (k in 0 until available) xpad[k] = b[start + count - 3 - k]
+        val available = minOf(room, xpad.size)
+        for (k in 0 until available) xpad[k] = b[last - k]
 
         var n = 0
         var at = 0

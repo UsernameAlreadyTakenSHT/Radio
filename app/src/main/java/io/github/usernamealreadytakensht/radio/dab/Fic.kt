@@ -51,6 +51,10 @@ class FicDecoder {
     @Synchronized
     fun subchannelOf(sid: Int): Subchannel? = serviceComponents[sid]?.let { subchannels[it.first] }
 
+    /** True for DAB+ (AAC), false for classic DAB (MPEG Layer II), null while unknown. */
+    @Synchronized
+    fun isDabPlus(sid: Int): Boolean? = serviceComponents[sid]?.second
+
     @Synchronized
     fun resetStats() {
         goodFibs = 0
@@ -101,7 +105,7 @@ class FicDecoder {
                     // Short form: UEP, table index in the low 6 bits.
                     val index = form and 0x3F
                     val (size, rate) = UEP.getOrElse(index) { 0 to 0 }
-                    subchannels[id] = Subchannel(id, start, size, null, rate, "UEP $index")
+                    subchannels[id] = Subchannel(id, start, size, Puncturing.uep(index), rate, "UEP ${Puncturing.uepLevel(index)}")
                     p += 3
                 } else {
                     if (p + 4 > end) break
@@ -128,8 +132,9 @@ class FicDecoder {
                     val c1 = b[p + 1].toInt() and 0xFF
                     val tmid = c0 shr 6
                     val primary = c1 and 0x02 != 0
-                    if (tmid == 0 && (primary || !serviceComponents.containsKey(sid))) {
-                        val ascty = c0 and 0x3F
+                    val ascty = c0 and 0x3F
+                    // Audio streams only: type 0 is classic DAB (MPEG Layer II), 63 is DAB+.
+                    if (tmid == 0 && (ascty == 0 || ascty == 63) && (primary || !serviceComponents.containsKey(sid))) {
                         val subch = c1 shr 2
                         serviceComponents[sid] = subch to (ascty == 63)
                     }
@@ -160,7 +165,7 @@ class FicDecoder {
         const val FIC_SOFT_BITS = 3 * 3072
 
         /** Sub-channel size (CU) and bit rate (kbit/s) of the 64 UEP table entries (table 8). */
-        private val UEP: List<Pair<Int, Int>> = listOf(
+        internal val UEP: List<Pair<Int, Int>> = listOf(
             16 to 32, 21 to 32, 24 to 32, 29 to 32, 35 to 32, 24 to 48, 29 to 48, 35 to 48,
             42 to 48, 52 to 48, 29 to 56, 35 to 56, 42 to 56, 52 to 56, 32 to 64, 42 to 64,
             48 to 64, 58 to 64, 70 to 64, 40 to 80, 52 to 80, 58 to 80, 70 to 80, 84 to 80,

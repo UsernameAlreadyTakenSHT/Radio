@@ -8,7 +8,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** A DAB+ service of the test ensemble, protected with EEP. */
+/**
+ * A service of the test ensemble: DAB+ protected with EEP, or, with [uepIndex] and [rawFrame],
+ * classic DAB protected with UEP, whose logical frames are given as they are.
+ */
 class TxService(
     val sid: Int,
     val label: String,
@@ -20,13 +23,15 @@ class TxService(
     val config: AacConfig,
     /** Content of access unit [au] of superframe [superframe], [length] bytes. */
     val payload: (superframe: Int, au: Int, length: Int) -> ByteArray,
+    val uepIndex: Int? = null,
+    val rawFrame: ((Int) -> ByteArray)? = null,
 ) {
-    val puncturing = Puncturing.eep(optionB, level, sizeCu)!!
+    val puncturing = if (uepIndex != null) Puncturing.uep(uepIndex)!! else Puncturing.eep(optionB, level, sizeCu)!!
     val bitrate = puncturing.infoBits / 24
     val sent = ArrayList<ByteArray>()
 
     init {
-        check(puncturing.codedBits == sizeCu * 64)
+        check(sizeCu * 64 - puncturing.codedBits in 0..8)
     }
 }
 
@@ -68,6 +73,10 @@ class DabTransmitter(
         for (s in services) {
             fig01 += ((s.subchannelId shl 2) or (s.startCu shr 8)).toByte()
             fig01 += (s.startCu and 0xFF).toByte()
+            if (s.uepIndex != null) {
+                fig01 += s.uepIndex.toByte()
+                continue
+            }
             fig01 += (0x80 or ((if (s.optionB) 1 else 0) shl 4) or ((s.level - 1) shl 2) or (s.sizeCu shr 8)).toByte()
             fig01 += (s.sizeCu and 0xFF).toByte()
         }
@@ -77,7 +86,7 @@ class DabTransmitter(
             fig02 += (s.sid shr 8).toByte()
             fig02 += s.sid.toByte()
             fig02 += 0x01
-            fig02 += 63.toByte()
+            fig02 += (if (s.uepIndex != null) 0 else 63).toByte()
             fig02 += ((s.subchannelId shl 2) or 0x02).toByte()
         }
         out += byteArrayOf(fig02.size.toByte()) + fig02.toByteArray()
@@ -168,6 +177,7 @@ class DabTransmitter(
     }
 
     private fun logicalFrame(s: TxService): ByteArray {
+        s.rawFrame?.let { return it(superframeCount[s.sid]!![0]++) }
         val queue = pendingFrames[s.sid]!!
         if (queue.isEmpty()) {
             val sf = superframe(s)

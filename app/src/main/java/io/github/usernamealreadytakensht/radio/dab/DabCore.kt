@@ -186,6 +186,7 @@ object ConvCode {
  */
 class Puncturing(val parts: List<Pair<Int, Int>>) {
     val infoBits = parts.sumOf { it.first } * 32
+    /** Without the 0 to 8 padding bits that close a UEP sub-channel. */
     val codedBits = parts.sumOf { (l, pi) -> l * 4 * (8 + pi) } + 12
 
     /** Spreads [codedBits] soft values over the mother code positions, zeros where punctured. */
@@ -243,6 +244,85 @@ class Puncturing(val parts: List<Pair<Int, Int>>) {
         fun vector(pi: Int) = vectors[pi]
 
         val FIC = Puncturing(listOf(21 to 16, 3 to 15))
+
+        /**
+         * Unequal error protection, for classic DAB audio: by table index, the protection level
+         * (1 strongest), four lengths in 128-bit blocks and their puncturing indexes
+         * (EN 300 401 table 7). The header of the audio frame is better protected than its end.
+         */
+        private val UEP = arrayOf(
+            intArrayOf(5, 3, 4, 17, 0, 5, 3, 2, 0),
+            intArrayOf(4, 3, 3, 18, 0, 11, 6, 5, 0),
+            intArrayOf(3, 3, 4, 14, 3, 15, 9, 6, 8),
+            intArrayOf(2, 3, 4, 14, 3, 22, 13, 8, 13),
+            intArrayOf(1, 3, 5, 13, 3, 24, 17, 12, 17),
+            intArrayOf(5, 4, 3, 26, 3, 5, 4, 2, 3),
+            intArrayOf(4, 3, 4, 26, 3, 9, 6, 4, 6),
+            intArrayOf(3, 3, 4, 26, 3, 15, 10, 6, 9),
+            intArrayOf(2, 3, 4, 26, 3, 24, 14, 8, 15),
+            intArrayOf(1, 3, 5, 25, 3, 24, 18, 13, 18),
+            intArrayOf(5, 6, 10, 23, 3, 5, 4, 2, 3),
+            intArrayOf(4, 6, 10, 23, 3, 9, 6, 4, 5),
+            intArrayOf(3, 6, 12, 21, 3, 16, 7, 6, 9),
+            intArrayOf(2, 6, 10, 23, 3, 23, 13, 8, 13),
+            intArrayOf(5, 6, 9, 31, 2, 5, 3, 2, 3),
+            intArrayOf(4, 6, 9, 33, 0, 11, 6, 5, 0),
+            intArrayOf(3, 6, 12, 27, 3, 16, 8, 6, 9),
+            intArrayOf(2, 6, 10, 29, 3, 23, 13, 8, 13),
+            intArrayOf(1, 6, 11, 28, 3, 24, 18, 12, 18),
+            intArrayOf(5, 6, 10, 41, 3, 6, 3, 2, 3),
+            intArrayOf(4, 6, 10, 41, 3, 11, 6, 5, 6),
+            intArrayOf(3, 6, 11, 40, 3, 16, 8, 6, 7),
+            intArrayOf(2, 6, 10, 41, 3, 23, 13, 8, 13),
+            intArrayOf(1, 6, 10, 41, 3, 24, 17, 12, 18),
+            intArrayOf(5, 7, 9, 53, 3, 5, 4, 2, 4),
+            intArrayOf(4, 7, 10, 52, 3, 9, 6, 4, 6),
+            intArrayOf(3, 6, 12, 51, 3, 16, 9, 6, 10),
+            intArrayOf(2, 6, 10, 53, 3, 22, 12, 9, 12),
+            intArrayOf(1, 6, 13, 50, 3, 24, 18, 13, 19),
+            intArrayOf(5, 14, 17, 50, 3, 5, 4, 2, 5),
+            intArrayOf(4, 11, 21, 49, 3, 9, 6, 4, 8),
+            intArrayOf(3, 11, 23, 47, 3, 16, 8, 6, 9),
+            intArrayOf(2, 11, 21, 49, 3, 23, 12, 9, 14),
+            intArrayOf(5, 12, 19, 62, 3, 5, 3, 2, 4),
+            intArrayOf(4, 11, 21, 61, 3, 11, 6, 5, 7),
+            intArrayOf(3, 11, 22, 60, 3, 16, 9, 6, 10),
+            intArrayOf(2, 11, 21, 61, 3, 22, 12, 9, 14),
+            intArrayOf(1, 11, 20, 62, 3, 24, 17, 13, 19),
+            intArrayOf(5, 11, 19, 87, 3, 5, 4, 2, 4),
+            intArrayOf(4, 11, 23, 83, 3, 11, 6, 5, 9),
+            intArrayOf(3, 11, 24, 82, 3, 16, 8, 6, 11),
+            intArrayOf(2, 11, 21, 85, 3, 22, 11, 9, 13),
+            intArrayOf(1, 11, 22, 84, 3, 24, 18, 12, 19),
+            intArrayOf(5, 11, 20, 110, 3, 6, 4, 2, 5),
+            intArrayOf(4, 11, 22, 108, 3, 10, 6, 4, 9),
+            intArrayOf(3, 11, 24, 106, 3, 16, 10, 6, 11),
+            intArrayOf(2, 11, 20, 110, 3, 22, 13, 9, 13),
+            intArrayOf(1, 11, 21, 109, 3, 24, 20, 13, 24),
+            intArrayOf(5, 12, 22, 131, 3, 8, 6, 2, 6),
+            intArrayOf(4, 12, 26, 127, 3, 12, 8, 4, 11),
+            intArrayOf(3, 11, 20, 134, 3, 16, 10, 7, 9),
+            intArrayOf(2, 11, 22, 132, 3, 24, 16, 10, 15),
+            intArrayOf(1, 11, 24, 130, 3, 24, 20, 12, 20),
+            intArrayOf(5, 11, 24, 154, 3, 6, 5, 2, 5),
+            intArrayOf(4, 11, 24, 154, 3, 12, 9, 5, 10),
+            intArrayOf(3, 11, 27, 151, 3, 16, 10, 7, 10),
+            intArrayOf(2, 11, 22, 156, 3, 24, 14, 10, 13),
+            intArrayOf(1, 11, 26, 152, 3, 24, 19, 14, 18),
+            intArrayOf(5, 11, 26, 200, 3, 8, 5, 2, 6),
+            intArrayOf(4, 11, 25, 201, 3, 13, 9, 5, 10),
+            intArrayOf(2, 11, 26, 200, 3, 24, 17, 9, 17),
+            intArrayOf(5, 11, 27, 247, 3, 8, 6, 2, 7),
+            intArrayOf(3, 11, 24, 250, 3, 16, 9, 7, 10),
+            intArrayOf(1, 12, 28, 245, 3, 24, 20, 14, 23),
+        )
+
+        /** Protection level, 1 to 5, of UEP table [index]. */
+        fun uepLevel(index: Int): Int? = UEP.getOrNull(index)?.get(0)
+
+        fun uep(index: Int): Puncturing? = UEP.getOrNull(index)?.let { p ->
+            Puncturing((1..4).filter { p[it] > 0 }.map { p[it] to p[it + 4] })
+        }
 
         /** Equal error protection, profiles 1-A to 4-A ([optionB] false) or 1-B to 4-B. */
         fun eep(optionB: Boolean, level: Int, sizeCu: Int): Puncturing? = if (!optionB) {

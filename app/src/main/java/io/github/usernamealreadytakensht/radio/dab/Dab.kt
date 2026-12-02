@@ -22,7 +22,7 @@ data class Subchannel(
     val id: Int,
     val startCu: Int,
     val sizeCu: Int,
-    /** Null for unequal error protection (MP2 services, not decoded). */
+    /** Null when the protection profile is unknown: the sub-channel cannot be decoded. */
     val puncturing: Puncturing?,
     val bitrateKbps: Int,
     val protection: String,
@@ -33,7 +33,7 @@ data class DabService(
     val sid: Int,
     val label: String,
     val subchannelId: Int,
-    /** False for old DAB (MP2), which this decoder does not play. */
+    /** True for DAB+ (AAC), false for classic DAB (MPEG Layer II). */
     val dabPlus: Boolean,
 )
 

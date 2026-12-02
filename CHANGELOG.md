@@ -5,6 +5,7 @@
 ### Added
 - **FM**: RDS station name and text (can be turned off in Settings), and a scan of the band that lists the stations found with their names.
 - **DAB+**: the station's text (title, artist, programme).
+- **Classic DAB**: stations still broadcast in the older format (MPEG Layer II audio, UEP protection) are listed by the scan and played, with their text.
 - **FM, AM and DAB+**: previous, stop and next on the notification, the lock screen, headsets and Bluetooth; listening goes on when the app is swiped away, and starts again after a phone call.
 - **Webradio**: station logos (can be turned off in Settings), browsing by genre, and reconnection when the stream drops.
 - Settings: frequency correction in ppm for keys that are off frequency.

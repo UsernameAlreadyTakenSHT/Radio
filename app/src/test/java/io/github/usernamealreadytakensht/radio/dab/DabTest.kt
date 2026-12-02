@@ -114,6 +114,51 @@ class DabTest {
     }
 
     @Test
+    fun decodesClassicDabService() {
+        val bytes = requireNotNull(javaClass.getResourceAsStream("/mp2/stereo48.mp2")).use { it.readBytes() }
+        val frames = (0 until bytes.size / 576).map { bytes.copyOfRange(it * 576, (it + 1) * 576) }
+        // 192 kbit/s, UEP level 3: table index 45, 140 capacity units, announced in short form.
+        val classic = TxService(
+            sid = 0xF203, label = "Classic", subchannelId = 2, startCu = 118, sizeCu = 140,
+            optionB = false, level = 3, config = AacConfig(dac48 = true, sbr = false, stereo = true, ps = false),
+            payload = { _, _, len -> ByteArray(len) },
+            uepIndex = 45, rawFrame = { frames[it % frames.size] },
+        )
+        val transmitter = DabTransmitter(0xF00F, "Ensemble Démo", services() + classic, rxVariant = 0)
+        val out = ByteArrayOutputStream()
+        transmitter.writeU8(out, frames = 40, offsetHz = -1700.0, snrDb = 12.0)
+
+        var samples = 0
+        var rate = 0
+        var peak = 0
+        DabPipeline.preferredVariant = 0
+        DabPipeline.variantKnown = false
+        val pipeline = DabPipeline(onPcm = { pcm, count, r ->
+            samples += count
+            rate = r
+            for (k in 0 until count) peak = maxOf(peak, kotlin.math.abs(pcm[k].toInt()))
+        }) { _, _, _, _ -> error("not a DAB+ service") }
+        pipeline.selectedSid = 0xF203
+        receive(out.toByteArray(), pipeline)
+
+        val e = pipeline.fic.snapshot()
+        val service = e.services.first { it.sid == 0xF203 }
+        assertEquals("Classic", service.label)
+        assertFalse(service.dabPlus)
+        assertTrue(e.services.filter { it.sid != 0xF203 }.all { it.dabPlus })
+        val sub = e.subchannels[2]!!
+        assertEquals(listOf(118, 140, 192, "UEP 3"), listOf(sub.startCu, sub.sizeCu, sub.bitrateKbps, sub.protection))
+
+        assertTrue("frames ${pipeline.goodAus}, bad ${pipeline.badAus}", pipeline.goodAus >= 100)
+        assertFalse(pipeline.badAus > pipeline.goodAus / 10)
+        assertEquals(pipeline.goodAus * 2304, samples)
+        assertEquals(48000, rate)
+        // The tones of the file come out at their level, about 0.65 of full scale.
+        assertTrue("peak $peak", peak in 15_000..26_000)
+        assertEquals("MP2 · 48 kHz · stereo", pipeline.audioDescription)
+    }
+
+    @Test
     fun decodesSyntheticEnsemble() {
         for (variant in SubchannelDecoder.DELAYS.indices) {
             val tx = services()
