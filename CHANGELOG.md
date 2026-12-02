@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.4 — 2026-12-02
 
 ### Added
 - **Alarm**: a webradio favourite starts by itself at a set time, every day or once (Settings, "Alarm" card), at the phone's alarm volume. The app does not have to be open, and the alarm survives a restart of the phone. Nothing rings instead if the station cannot be reached.
