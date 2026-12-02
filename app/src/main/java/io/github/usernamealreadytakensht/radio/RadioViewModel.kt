@@ -77,6 +77,8 @@ data class DabState(
     val stations: List<DabStation> = emptyList(),
     val scanning: Boolean = false,
     val scanProgress: String? = null,
+    /** 0–1 while scanning. */
+    val scanFraction: Float? = null,
     /** Station playing, or the channel being scanned. */
     val playing: DabStation? = null,
     val connecting: Boolean = false,
@@ -408,7 +410,12 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         val found = ArrayList<DabStation>()
         try {
             for ((index, channel) in DAB_CHANNELS.withIndex()) {
-                _dab.update { it.copy(scanProgress = "Canal ${channel.name} (${index + 1}/${DAB_CHANNELS.size}) · ${found.size} stations") }
+                _dab.update {
+                    it.copy(
+                        scanProgress = "Canal ${channel.name} (${index + 1}/${DAB_CHANNELS.size}) · ${found.size} stations",
+                        scanFraction = index.toFloat() / DAB_CHANNELS.size,
+                    )
+                }
                 dab.select(channel, null)
                 val synced = withTimeoutOrNull(2_500) {
                     _dab.first { it.status?.channel == channel.name && it.status.synced && it.status.ficQuality > 50 }
@@ -430,7 +437,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             storage.saveDabStations(found)
             _dab.update { it.copy(stations = found) }
         } finally {
-            _dab.update { it.copy(scanning = false, scanProgress = null) }
+            _dab.update { it.copy(scanning = false, scanProgress = null, scanFraction = null) }
             dab.stop()
             _dab.update { it.copy(status = null, connecting = false) }
             updateNotification()

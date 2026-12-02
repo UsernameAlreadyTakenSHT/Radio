@@ -1,6 +1,6 @@
 # Radio
 
-Appli Android (6.0 et plus) : webradio, et FM / AM / DAB+ via une clé RTL-SDR.
+Appli Android (7.0 et plus, interface Material 3 Expressive) : webradio, et FM / AM / DAB+ via une clé RTL-SDR.
 
 ## Sources
 

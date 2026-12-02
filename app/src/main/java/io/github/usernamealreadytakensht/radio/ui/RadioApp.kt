@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package io.github.usernamealreadytakensht.radio.ui
 
 import android.Manifest
@@ -8,6 +10,8 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,40 +21,47 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,11 +72,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -81,7 +97,14 @@ import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import java.util.Locale
 import kotlin.math.roundToLong
 
-private val TABS = listOf("Webradio", "FM", "AM", "DAB+")
+private data class Dest(val label: String, val icon: ImageVector)
+
+private val TABS = listOf(
+    Dest("Webradio", RadioIcons.Web),
+    Dest("FM", RadioIcons.Radio),
+    Dest("AM", RadioIcons.Waves),
+    Dest("DAB+", RadioIcons.Antenna),
+)
 
 private const val FM_MIN = 87_500_000L
 private const val FM_MAX = 108_000_000L
@@ -95,7 +118,6 @@ fun formatFrequency(mode: SdrMode, hz: Long): String = when (mode) {
     SdrMode.AM -> if (hz < 2_000_000) "${hz / 1000} kHz" else String.format(Locale.FRANCE, "%.3f MHz", hz / 1e6)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RadioApp(vm: RadioViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -125,13 +147,25 @@ fun RadioApp(vm: RadioViewModel = viewModel()) {
         }
     }
 
-    Scaffold(bottomBar = { NowPlayingBar(vm) }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            PrimaryTabRow(selectedTabIndex = tab) {
-                TABS.forEachIndexed { index, title ->
-                    Tab(selected = tab == index, onClick = { tab = index }, text = { Text(title) })
+    Scaffold(
+        bottomBar = {
+            Column {
+                NowPlayingBar(vm)
+                // Bottom navigation: the four sources within thumb reach.
+                ShortNavigationBar {
+                    TABS.forEachIndexed { index, dest ->
+                        ShortNavigationBarItem(
+                            selected = tab == index,
+                            onClick = { tab = index },
+                            icon = { Icon(dest.icon, contentDescription = null) },
+                            label = { Text(dest.label) },
+                        )
+                    }
                 }
             }
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
                 0 -> WebTab(vm)
                 1 -> SdrTab(vm, SdrMode.FM)
@@ -142,6 +176,7 @@ fun RadioApp(vm: RadioViewModel = viewModel()) {
     }
 }
 
+/** What is playing, above the navigation bar: sleep timer and stop. */
 @Composable
 private fun NowPlayingBar(vm: RadioViewModel) {
     val web by vm.nowPlaying.collectAsStateWithLifecycle()
@@ -150,22 +185,42 @@ private fun NowPlayingBar(vm: RadioViewModel) {
     val sleepAt by vm.sleepAt.collectAsStateWithLifecycle()
     val mode = sdr.activeMode
     val playingDab = dab.playing
-    val text = when {
-        mode != null -> "${mode.name} · ${formatFrequency(mode, sdr.frequency(mode))}" +
-            (if (sdr.stereo) " · stéréo" else "") + (if (sdr.connecting) " · connexion…" else "")
-        playingDab != null -> "DAB+ · ${playingDab.label}" + (if (dab.connecting) " · connexion…" else "")
-        web != null -> web!!.let { np -> listOfNotNull(np.station, np.error ?: np.title).joinToString(" — ") }
-        else -> null
+    val connecting = (mode != null && sdr.connecting) || (playingDab != null && dab.connecting)
+    val (title, subtitle) = when {
+        mode != null -> formatFrequency(mode, sdr.frequency(mode)) to
+            (mode.name + (if (sdr.stereo) " · stéréo" else "") + (if (connecting) " · connexion…" else ""))
+        playingDab != null -> playingDab.label to ("DAB+ · ${playingDab.ensemble}" + (if (connecting) " · connexion…" else ""))
+        web != null -> web!!.let { np -> (np.station ?: "Webradio") to (np.error ?: np.title ?: "Webradio") }
+        else -> null to null
     }
-    if (text != null) {
-        Surface(tonalElevation = 3.dp) {
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(text, Modifier.weight(1f), maxLines = 2)
+    AnimatedVisibility(visible = title != null) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (connecting) {
+                    LoadingIndicator(Modifier.size(40.dp))
+                } else {
+                    Box(
+                        Modifier.size(40.dp).clip(MaterialShapes.Cookie9Sided.toShape())
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(RadioIcons.Play, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title ?: "", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle ?: "", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 SleepTimerButton(sleepAt, vm::setSleepTimer)
-                TextButton(onClick = vm::stopAll) { Text("Arrêter") }
+                FilledIconButton(onClick = vm::stopAll, shapes = IconButtonDefaults.shapes()) {
+                    Icon(RadioIcons.Stop, contentDescription = "Arrêter")
+                }
             }
         }
     }
@@ -175,13 +230,14 @@ private fun NowPlayingBar(vm: RadioViewModel) {
 private fun SleepTimerButton(sleepAt: Long?, onSet: (Int?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }) {
-            Text(
-                if (sleepAt == null) {
-                    "Veille"
-                } else {
-                    "Veille ${((sleepAt - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1)} min"
-                },
+        if (sleepAt == null) {
+            IconButton(onClick = { open = true }) { Icon(RadioIcons.Bedtime, contentDescription = "Minuteur de veille") }
+        } else {
+            val minutes = ((sleepAt - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1)
+            AssistChip(
+                onClick = { open = true },
+                label = { Text("$minutes min") },
+                leadingIcon = { Icon(RadioIcons.Bedtime, null, Modifier.size(18.dp)) },
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -202,15 +258,81 @@ private fun FavoritesRow(favorites: List<Favorite>, onPlay: (Favorite) -> Unit) 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(favorites, key = { it.key }) { f ->
-            AssistChip(onClick = { onPlay(f) }, label = { Text("★ ${f.name}") })
+            AssistChip(
+                onClick = { onPlay(f) },
+                label = { Text(f.name) },
+                leadingIcon = { Icon(RadioIcons.Star, null, Modifier.size(18.dp)) },
+            )
         }
     }
 }
 
 @Composable
 private fun Star(on: Boolean, onToggle: () -> Unit) {
-    TextButton(onClick = onToggle) {
-        Text(if (on) "★" else "☆", style = MaterialTheme.typography.titleLarge)
+    IconButton(onClick = onToggle) {
+        Icon(
+            if (on) RadioIcons.Star else RadioIcons.StarOutline,
+            contentDescription = if (on) "Retirer des favoris" else "Ajouter aux favoris",
+            tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** A round "avatar" in an Expressive shape, with the station's initial. */
+@Composable
+private fun StationBadge(name: String, highlighted: Boolean) {
+    val shape = if (highlighted) MaterialShapes.Sunny else MaterialShapes.Cookie9Sided
+    Box(
+        Modifier.size(40.dp).clip(shape.toShape()).background(
+            if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            name.trim().firstOrNull()?.uppercase() ?: "?",
+            style = MaterialTheme.typography.titleMedium,
+            color = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+    }
+}
+
+/** Connected button group: one choice among a few, à la segmented button. */
+@Composable
+private fun <T> ChoiceGroup(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        options.forEachIndexed { index, option ->
+            ToggleButton(
+                checked = option == selected,
+                onCheckedChange = { onSelect(option) },
+                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                // Unchecked options stand out from the card behind them.
+                colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+            ) {
+                Text(label(option), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
     }
 }
 
@@ -218,41 +340,48 @@ private fun Star(on: Boolean, onToggle: () -> Unit) {
 private fun WebTab(vm: RadioViewModel) {
     val s by vm.web.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val now by vm.nowPlaying.collectAsStateWithLifecycle()
     val keys = favorites.map { it.key }.toSet()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = s.query,
                 onValueChange = vm::setQuery,
-                label = { Text("Station") },
+                placeholder = { Text("Chercher une station") },
+                leadingIcon = { Icon(RadioIcons.Search, null) },
                 singleLine = true,
+                shape = MaterialTheme.shapes.extraLarge,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { vm.search() }),
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
-            Button(onClick = vm::search) { Text("Chercher") }
+            FilledIconButton(
+                onClick = vm::search,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.size(IconButtonDefaults.mediumContainerSize()),
+            ) { Icon(RadioIcons.Search, contentDescription = "Chercher") }
         }
+        Box(Modifier.padding(horizontal = 16.dp)) {
+            ChoiceGroup(listOf(true, false), s.franceOnly, { if (it) "France" else "Monde" }, vm::setFranceOnly)
+        }
+        Spacer(Modifier.size(8.dp))
         FavoritesRow(favorites.filterIsInstance<Favorite.Web>(), vm::playFavorite)
-        Row(
-            Modifier.clickable { vm.setFranceOnly(!s.franceOnly) }.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(checked = s.franceOnly, onCheckedChange = vm::setFranceOnly)
-            Text("France uniquement")
+        if (s.loading) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
         }
-        if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(s.stations, key = { it.uuid }) { st ->
                 val fav = Favorite.Web(st)
+                val playing = now?.station == st.name
                 ListItem(
-                    headlineContent = { Text(st.name) },
-                    supportingContent = { Text(st.details) },
+                    headlineContent = { Text(st.name, fontWeight = if (playing) FontWeight.Bold else null) },
+                    supportingContent = { Text(st.details, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingContent = { StationBadge(st.name, playing) },
                     trailingContent = { Star(fav.key in keys) { vm.toggleFavorite(fav) } },
                     modifier = Modifier.clickable { vm.playWeb(st) },
                 )
-                HorizontalDivider()
             }
         }
     }
@@ -269,59 +398,89 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         FavoritesRow(favorites.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode }, vm::playFavorite)
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text(formatFrequency(mode, freq), style = MaterialTheme.typography.displayMedium)
-                Star(favorites.any { it.key == here.key }) { vm.toggleFavorite(here) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                OutlinedButton(onClick = { vm.seek(mode, -1, min, max, step) }, enabled = active && !s.seeking) { Text("⏮") }
-                OutlinedButton(onClick = { vm.setFrequency(mode, (freq - step).coerceAtLeast(min)) }) { Text("−") }
-                OutlinedButton(onClick = { vm.setFrequency(mode, (freq + step).coerceAtMost(max)) }) { Text("+") }
-                OutlinedButton(onClick = { vm.seek(mode, 1, min, max, step) }, enabled = active && !s.seeking) { Text("⏭") }
-            }
-            Slider(
-                value = freq.coerceIn(min, max).toFloat(),
-                onValueChange = { v -> vm.setFrequency(mode, min + ((v - min) / step).roundToLong() * step) },
-                valueRange = min.toFloat()..max.toFloat(),
-            )
-            if (mode == SdrMode.AM) ShortwaveEntry { vm.setFrequency(SdrMode.AM, it) }
-
-            Button(onClick = { if (active) vm.stopSdr() else vm.requestSdr(mode) }, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    when {
-                        active && s.connecting -> "Connexion… (arrêter)"
-                        active -> "Arrêter"
-                        else -> "Écouter"
-                    },
-                )
-            }
-            if (active && !s.connecting) {
-                Text(
-                    listOfNotNull(
-                        "Tuner : ${s.tuner ?: "?"}",
-                        "Signal : ${s.signalDb?.let { "%.0f dBFS".format(it) } ?: "…"}",
-                        if (mode == SdrMode.FM) (if (s.stereo) "stéréo" else "mono") else null,
-                        if (s.seeking) "recherche…" else null,
-                    ).joinToString(" · "),
-                )
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // The tuner: big frequency, transport controls, dial.
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                Column(
+                    Modifier.padding(20.dp).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(formatFrequency(mode, freq), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Medium)
+                        Star(favorites.any { it.key == here.key }) { vm.toggleFavorite(here) }
+                    }
+                    SdrStatus(s, mode, active)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalIconButton(
+                            onClick = { vm.seek(mode, -1, min, max, step) },
+                            enabled = active && !s.seeking,
+                            shapes = IconButtonDefaults.shapes(),
+                        ) { Icon(RadioIcons.Previous, contentDescription = "Station précédente") }
+                        FilledTonalIconButton(
+                            onClick = { vm.setFrequency(mode, (freq - step).coerceAtLeast(min)) },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) { Icon(RadioIcons.Minus, contentDescription = "Fréquence −") }
+                        // Play/stop: a large toggle whose shape morphs (round when off, square-ish when on).
+                        FilledIconToggleButton(
+                            checked = active,
+                            onCheckedChange = { if (active) vm.stopSdr() else vm.requestSdr(mode) },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                            // Primary when off too: it is the main action of the tab.
+                            colors = IconButtonDefaults.filledIconToggleButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedContainerColor = MaterialTheme.colorScheme.tertiary,
+                                checkedContentColor = MaterialTheme.colorScheme.onTertiary,
+                            ),
+                            modifier = Modifier.size(IconButtonDefaults.largeContainerSize()),
+                        ) {
+                            if (active && s.connecting) {
+                                LoadingIndicator(Modifier.size(IconButtonDefaults.largeIconSize), color = MaterialTheme.colorScheme.onTertiary)
+                            } else {
+                                Icon(
+                                    if (active) RadioIcons.Stop else RadioIcons.Play,
+                                    contentDescription = if (active) "Arrêter" else "Écouter",
+                                    modifier = Modifier.size(IconButtonDefaults.largeIconSize),
+                                )
+                            }
+                        }
+                        FilledTonalIconButton(
+                            onClick = { vm.setFrequency(mode, (freq + step).coerceAtMost(max)) },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) { Icon(RadioIcons.Plus, contentDescription = "Fréquence +") }
+                        FilledTonalIconButton(
+                            onClick = { vm.seek(mode, 1, min, max, step) },
+                            enabled = active && !s.seeking,
+                            shapes = IconButtonDefaults.shapes(),
+                        ) { Icon(RadioIcons.Next, contentDescription = "Station suivante") }
+                    }
+                    Slider(
+                        value = freq.coerceIn(min, max).toFloat(),
+                        onValueChange = { v -> vm.setFrequency(mode, min + ((v - min) / step).roundToLong() * step) },
+                        valueRange = min.toFloat()..max.toFloat(),
+                    )
+                    if (s.seeking) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                }
             }
             s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             if (mode == SdrMode.AM) {
-                Text("Largeur de bande", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (b in AmBandwidth.entries) {
-                        FilterChip(
-                            selected = s.amBandwidth == b,
-                            onClick = { vm.setAmBandwidth(b) },
-                            label = { Text("${b.label} (${(b.hz / 1000).toInt()} kHz)") },
-                        )
-                    }
+                SectionCard("Largeur de bande") {
+                    ChoiceGroup(AmBandwidth.entries, s.amBandwidth, { "${(it.hz / 1000).toInt()} kHz" }, vm::setAmBandwidth)
+                    Text(
+                        "Étroite : moins de bruit et de stations voisines. Large : meilleur son si le signal est fort.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
+                SectionCard("Fréquence libre") { ShortwaveEntry { vm.setFrequency(SdrMode.AM, it) } }
             }
             if (mode == SdrMode.FM) BuiltInFmCard()
             SourceCard(s, vm)
@@ -337,21 +496,33 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
     }
 }
 
+@Composable
+private fun SdrStatus(s: SdrState, mode: SdrMode, active: Boolean) {
+    val text = when {
+        !active -> "Arrêté"
+        s.connecting -> "Connexion à la clé…"
+        else -> listOfNotNull(
+            s.tuner,
+            s.signalDb?.let { "%.0f dBFS".format(it) },
+            if (mode == SdrMode.FM) (if (s.stereo) "stéréo" else "mono") else null,
+            if (s.seeking) "recherche…" else null,
+        ).joinToString(" · ")
+    }
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
 /** Opens the phone's own FM app, on phones that have a tuner (headphones as antenna). */
 @Composable
 private fun BuiltInFmCard() {
     val context = LocalContext.current
     val app = remember { BuiltInFm.find(context) } ?: return
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Tuner FM du téléphone", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Ce téléphone a sa propre radio FM (écouteurs branchés comme antenne). Android ne permet pas " +
-                    "de la piloter d'ici : elle s'ouvre dans son appli.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            OutlinedButton(onClick = { runCatching { context.startActivity(app.launch) } }) { Text("Ouvrir « ${app.label} »") }
-        }
+    SectionCard("Tuner FM du téléphone") {
+        Text(
+            "Ce téléphone a sa propre radio FM (écouteurs branchés comme antenne). Android ne permet pas " +
+                "de la piloter d'ici : elle s'ouvre dans son appli.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Button(onClick = { runCatching { context.startActivity(app.launch) } }) { Text("Ouvrir « ${app.label} »") }
     }
 }
 
@@ -364,7 +535,7 @@ private fun ShortwaveEntry(onTune: (Long) -> Unit) {
         OutlinedTextField(
             value = text,
             onValueChange = { text = it.filter(Char::isDigit).take(5) },
-            label = { Text("Fréquence (kHz), ondes courtes comprises") },
+            label = { Text("kHz (500 à 30 000, ondes courtes comprises)") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { khz?.let { onTune(it * 1000) } }),
@@ -377,70 +548,65 @@ private fun ShortwaveEntry(onTune: (Long) -> Unit) {
 
 @Composable
 private fun SourceCard(s: SdrState, vm: RadioViewModel) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Source", style = MaterialTheme.typography.titleMedium)
-            SourceOption("Clé USB sur ce téléphone (appli RTL-SDR driver)", s.source == SdrSource.LOCAL) {
-                vm.setSource(SdrSource.LOCAL)
-            }
-            SourceOption("Serveur rtl_tcp sur le réseau (PC…)", s.source == SdrSource.NETWORK) {
-                vm.setSource(SdrSource.NETWORK)
-            }
-            if (s.source == SdrSource.NETWORK) {
-                Row {
-                    OutlinedTextField(
-                        value = s.host, onValueChange = vm::setHost, label = { Text("Adresse") },
-                        singleLine = true, modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedTextField(
-                        value = s.port, onValueChange = vm::setPort, label = { Text("Port") },
-                        singleLine = true, modifier = Modifier.width(100.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Alimentation antenne (Bias-T)")
-                    Text("Seulement pour une antenne active", style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(checked = s.biasTee, onCheckedChange = vm::setBiasTee)
+    SectionCard("Source") {
+        ChoiceGroup(
+            listOf(SdrSource.LOCAL, SdrSource.NETWORK),
+            s.source,
+            { if (it == SdrSource.LOCAL) "Clé USB" else "Réseau" },
+            vm::setSource,
+        )
+        Text(
+            if (s.source == SdrSource.LOCAL) {
+                "Clé branchée sur ce téléphone, via l'appli « RTL-SDR driver »."
+            } else {
+                "Serveur rtl_tcp sur un PC ou un Raspberry Pi."
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (s.source == SdrSource.NETWORK) {
+            Row {
+                OutlinedTextField(
+                    value = s.host, onValueChange = vm::setHost, label = { Text("Adresse") },
+                    singleLine = true, modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                OutlinedTextField(
+                    value = s.port, onValueChange = vm::setPort, label = { Text("Port") },
+                    singleLine = true, modifier = Modifier.width(100.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
             }
         }
+        SwitchRow("Alimentation antenne (Bias-T)", "Seulement pour une antenne active", s.biasTee, vm::setBiasTee)
     }
 }
 
 @Composable
-private fun SourceOption(label: String, selected: Boolean, onSelect: () -> Unit) {
+private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onSelect, role = Role.RadioButton),
+        Modifier.fillMaxWidth().clickable { onChange(!checked) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.width(8.dp))
-        Text(label)
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
 @Composable
 private fun GainCard(s: SdrState, vm: RadioViewModel, mode: SdrMode?) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Gain automatique", Modifier.weight(1f))
-                Switch(checked = s.autoGain, onCheckedChange = vm::setAutoGain)
-            }
-            if (!s.autoGain) {
+    SectionCard("Réception") {
+        SwitchRow("Gain automatique", null, s.autoGain, vm::setAutoGain)
+        AnimatedVisibility(!s.autoGain) {
+            Column {
                 Text("Gain : %.0f dB".format(s.gainDb))
                 Slider(value = s.gainDb, onValueChange = vm::setGainDb, valueRange = 0f..49.6f)
             }
-            if (mode == SdrMode.AM) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Échantillonnage direct (clé V3 ; inutile sur V4/V4L)", Modifier.weight(1f))
-                    Switch(checked = s.directSampling, onCheckedChange = vm::setDirectSampling)
-                }
-            }
+        }
+        if (mode == SdrMode.AM) {
+            SwitchRow("Échantillonnage direct", "Clé V3 seulement ; inutile sur V4/V4L", s.directSampling, vm::setDirectSampling)
         }
     }
 }
@@ -458,15 +624,25 @@ private fun DabTab(vm: RadioViewModel) {
             Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FavoritesRow(favorites.filterIsInstance<Favorite.Dab>(), vm::playFavorite)
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { if (d.scanning) vm.stopDab() else vm.scanDab() }) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = { if (d.scanning) vm.stopDab() else vm.scanDab() },
+                            shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+                        ) {
+                            Icon(if (d.scanning) RadioIcons.Stop else RadioIcons.Search, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(if (d.scanning) "Arrêter la recherche" else "Rechercher les stations")
                         }
-                        if (d.playing != null) OutlinedButton(onClick = vm::stopDab) { Text("Arrêter") }
+                        if (d.connecting) LoadingIndicator(Modifier.size(40.dp))
                     }
-                    d.scanProgress?.let {
-                        Text(it)
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    d.scanProgress?.let { progress ->
+                        Text(progress, style = MaterialTheme.typography.bodyMedium)
+                        val fraction = d.scanFraction
+                        if (fraction != null) {
+                            LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        } else {
+                            LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                        }
                     }
                     DabStatusLine(d)
                     d.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -485,8 +661,9 @@ private fun DabTab(vm: RadioViewModel) {
                 Text(
                     title,
                     style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
                 )
             }
             items(stations, key = { "${it.channel}-${it.sid}" }) { st ->
@@ -496,14 +673,15 @@ private fun DabTab(vm: RadioViewModel) {
                     headlineContent = {
                         Text(st.label, fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal)
                     },
-                    supportingContent = { Text(if (st.bitrateKbps > 0) "${st.bitrateKbps} kb/s" else "") },
+                    supportingContent = { if (st.bitrateKbps > 0) Text("${st.bitrateKbps} kb/s") },
+                    leadingContent = { StationBadge(st.label, playing) },
                     trailingContent = { Star(fav.key in keys) { vm.toggleFavorite(fav) } },
                     modifier = Modifier.clickable { vm.playDab(st) },
                 )
             }
         }
         item {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 SourceCard(s, vm)
                 GainCard(s, vm, null)
             }
@@ -523,5 +701,5 @@ private fun DabStatusLine(d: DabState) {
         st.audio,
         st.audioQuality?.let { "audio $it %" },
     )
-    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
