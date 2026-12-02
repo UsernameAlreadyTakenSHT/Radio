@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.3 — 2026-12-02
 
 ### Added
 - **Webradio**: an optional HTTP or SOCKS5 proxy (Settings, "Webradio" card) for the station directory, the streams and the logos; with SOCKS5 the names are resolved by the proxy, so it works with Tor (Orbot). The RTL-SDR key is always reached directly. No user name or password.
