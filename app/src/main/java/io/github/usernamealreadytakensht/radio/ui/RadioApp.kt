@@ -58,6 +58,7 @@ import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
@@ -591,7 +592,18 @@ private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange
             Text(title)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        // Expressive switch: a check or a cross in the thumb, as on Android 16.
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            thumbContent = {
+                Icon(
+                    if (checked) RadioIcons.Check else RadioIcons.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                )
+            },
+        )
     }
 }
 
