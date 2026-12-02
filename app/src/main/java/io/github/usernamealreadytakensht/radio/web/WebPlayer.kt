@@ -40,6 +40,13 @@ class WebPlayer(private val context: Context) {
                     _nowPlaying.update { it?.copy(error = "Unplayable stream (${error.errorCodeName})") }
                 }
             })
+            // The service outlives the screen: take over the stream it may still be playing.
+            val item = c.currentMediaItem
+            if (_nowPlaying.value == null && item != null && c.playWhenReady) {
+                val station = item.mediaMetadata.station?.toString() ?: "Webradio"
+                val title = c.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() && it != station }
+                _nowPlaying.value = NowPlaying(station, title)
+            }
         }
     }
 
@@ -68,7 +75,7 @@ class WebPlayer(private val context: Context) {
     }
 
     fun stop() {
-        if (_nowPlaying.value == null) return
+        // Always sent: the service may be playing something this object has not seen yet.
         _nowPlaying.value = null
         withController { c ->
             c.stop()
