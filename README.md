@@ -21,12 +21,12 @@ Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and 
 - **DAB+**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP, superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Scan of the 41 Band III channels.
 - **Phone's own FM tuner**: on phones that have one, a button opens the maker's FM app (Android offers no public API to drive it).
 
-For every source: favourites, sleep timer, listening with the screen off (foreground service), automatic or manual gain, Bias-T.
+For every source: favourites, sleep timer, listening with the screen off (foreground service), automatic or manual gain, Bias-T. The key and the region are set on the Settings page.
 
 ## RTL-SDR key
 
 1. **On the phone**: the "RTL-SDR driver" app (`marto.rtl_tcp_andro`) opens the key and serves `rtl_tcp` on `127.0.0.1:14423`. Its support for the V4L's R828D tuner is not verified.
-2. **On a PC** on the network, with the RTL-SDR Blog drivers: `rtl_tcp -a 0.0.0.0 -p 1234`, then the PC's address in the "Source" card.
+2. **On a PC** on the network, with the RTL-SDR Blog drivers: `rtl_tcp -a 0.0.0.0 -p 1234`, then the PC's address in Settings, "Source" card.
 
 ## Trying it without a key (emulator)
 
@@ -36,7 +36,7 @@ gradlew testDebugUnitTest --tests "*DemoSignal*"
 python tools/fake_rtl_tcp.py %TEMP%\dab-demo.iq --only 220352000
 ```
 
-In the app: DAB+ → Source "Network", address `10.0.2.2`, port `1234` → Scan. "Ensemble Démo" shows up on channel 11C with 3 stations (audio: AAC-LC silence).
+In the app: Settings → Source "Network", address `10.0.2.2`, port `1234`, then DAB+ → Scan. "Ensemble Démo" shows up on channel 11C with 3 stations (audio: AAC-LC silence).
 
 ## Not yet validated on a real signal
 

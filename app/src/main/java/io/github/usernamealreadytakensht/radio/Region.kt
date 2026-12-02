@@ -2,8 +2,12 @@ package io.github.usernamealreadytakensht.radio
 
 import java.util.Locale
 
+/** How [Region] is chosen: from the phone's country, or by hand in the settings. */
+enum class RegionChoice(val label: String) { AUTO("Auto"), EUROPE("Europe"), AMERICAS("Americas") }
+
 /**
- * Broadcast conventions that differ between parts of the world, taken from the phone's country:
+ * Broadcast conventions that differ between parts of the world, taken from the phone's country
+ * unless [choice] says otherwise:
  * the Americas (ITU region 2) space medium-wave stations by 10 kHz and use a 75 µs FM
  * de-emphasis; the rest of the world uses 9 kHz and, South Korea apart, 50 µs.
  */
@@ -14,12 +18,20 @@ object Region {
     )
 
     private val country get() = Locale.getDefault().country.uppercase(Locale.ROOT)
-    val americas get() = country in AMERICAS
+
+    @Volatile var choice = RegionChoice.AUTO
+
+    val americas
+        get() = when (choice) {
+            RegionChoice.AUTO -> country in AMERICAS
+            RegionChoice.AMERICAS -> true
+            RegionChoice.EUROPE -> false
+        }
 
     val mwMin: Long get() = if (americas) 530_000 else 531_000
     val mwMax: Long get() = if (americas) 1_700_000 else 1_602_000
     val mwStep: Long get() = if (americas) 10_000 else 9_000
 
     /** Time constant of the FM de-emphasis, in seconds. */
-    val fmDeEmphasis: Double get() = if (americas || country == "KR") 75e-6 else 50e-6
+    val fmDeEmphasis: Double get() = if (americas || (choice == RegionChoice.AUTO && country == "KR")) 75e-6 else 50e-6
 }

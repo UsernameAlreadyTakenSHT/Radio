@@ -3,8 +3,9 @@
 ## Unreleased
 
 ### Added
+- A Settings page: the source (USB key or network), Bias-T, direct sampling and the region are set in one place instead of on each tab. Gain and AM bandwidth stay next to the tuner.
 - Frequencies, gain, Bias-T and the AM options are kept between launches.
-- In the Americas, medium wave uses the 10 kHz grid (530–1700 kHz) and FM the 75 µs de-emphasis, from the phone's country.
+- In the Americas, medium wave uses the 10 kHz grid (530–1700 kHz) and FM the 75 µs de-emphasis, from the phone's country or chosen in Settings.
 - FM, AM and DAB+ stop for a phone call, another player or unplugged headphones.
 - The station directory is looked up among the project's servers instead of a single fixed one.
 

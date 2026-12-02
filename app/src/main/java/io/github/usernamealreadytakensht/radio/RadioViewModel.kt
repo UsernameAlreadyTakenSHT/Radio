@@ -61,6 +61,7 @@ data class SdrState(
     val amBandwidth: AmBandwidth = AmBandwidth.NORMAL,
     /** 4.5 V on the antenna socket, for active antennas only. */
     val biasTee: Boolean = false,
+    val region: RegionChoice = RegionChoice.AUTO,
     /** Mode being received; null when stopped. */
     val activeMode: SdrMode? = null,
     val connecting: Boolean = false,
@@ -249,7 +250,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- FM / AM ----
 
-    private val _sdr = MutableStateFlow(storage.loadSdr())
+    private val _sdr = MutableStateFlow(storage.loadSdr().also { Region.choice = it.region })
     val sdr = _sdr.asStateFlow()
 
     private fun saveSettings() = storage.saveSdr(_sdr.value)
@@ -296,6 +297,14 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         // Applied by whichever receiver runs, without reconnecting.
         receiver.setBiasTee(on)
         dab.setBiasTee(on)
+    }
+
+    /** Medium-wave grid and FM de-emphasis; the latter needs the FM chain rebuilt. */
+    fun setRegion(region: RegionChoice) {
+        _sdr.update { it.copy(region = region) }
+        Region.choice = region
+        saveSettings()
+        restartIfActive(SdrMode.FM)
     }
 
     private fun restartIfActive(mode: SdrMode) {

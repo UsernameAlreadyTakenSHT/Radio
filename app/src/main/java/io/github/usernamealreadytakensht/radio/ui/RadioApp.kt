@@ -93,6 +93,7 @@ import io.github.usernamealreadytakensht.radio.DabState
 import io.github.usernamealreadytakensht.radio.Favorite
 import io.github.usernamealreadytakensht.radio.RadioViewModel
 import io.github.usernamealreadytakensht.radio.Region
+import io.github.usernamealreadytakensht.radio.RegionChoice
 import io.github.usernamealreadytakensht.radio.SdrSource
 import io.github.usernamealreadytakensht.radio.SdrState
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
@@ -108,6 +109,7 @@ private val TABS = listOf(
     Dest("FM", RadioIcons.Radio),
     Dest("AM", RadioIcons.Waves),
     Dest("DAB+", RadioIcons.Antenna),
+    Dest("Settings", RadioIcons.Tune),
 )
 
 private const val FM_MIN = 87_500_000L
@@ -148,7 +150,7 @@ fun RadioApp(vm: RadioViewModel = viewModel()) {
             try {
                 driver.launch(RtlSdrDriver.intent())
             } catch (_: ActivityNotFoundException) {
-                vm.onDriverResult("Install the \"RTL-SDR driver\" app (${RtlSdrDriver.PACKAGE}), or choose a network rtl_tcp server.")
+                vm.onDriverResult("Install the \"RTL-SDR driver\" app (${RtlSdrDriver.PACKAGE}), or choose a network rtl_tcp server in Settings.")
             }
         }
     }
@@ -157,7 +159,7 @@ fun RadioApp(vm: RadioViewModel = viewModel()) {
         bottomBar = {
             Column {
                 NowPlayingBar(vm)
-                // Bottom navigation: the four sources within thumb reach.
+                // Bottom navigation: the four sources and the settings within thumb reach.
                 ShortNavigationBar {
                     TABS.forEachIndexed { index, dest ->
                         ShortNavigationBarItem(
@@ -176,7 +178,8 @@ fun RadioApp(vm: RadioViewModel = viewModel()) {
                 0 -> WebTab(vm)
                 1 -> SdrTab(vm, SdrMode.FM)
                 2 -> SdrTab(vm, SdrMode.AM)
-                else -> DabTab(vm)
+                3 -> DabTab(vm)
+                else -> SettingsTab(vm)
             }
         }
     }
@@ -502,8 +505,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                 SectionCard("Any frequency") { ShortwaveEntry { vm.tune(SdrMode.AM, it) } }
             }
             if (mode == SdrMode.FM) BuiltInFmCard()
-            SourceCard(s, vm)
-            GainCard(s, vm, mode)
+            GainCard(s, vm)
             if (mode == SdrMode.AM) {
                 Text(
                     "AM: connect a long wire (5 to 20 m) to the antenna input, away from chargers and routers. " +
@@ -626,7 +628,7 @@ private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange
 }
 
 @Composable
-private fun GainCard(s: SdrState, vm: RadioViewModel, mode: SdrMode?) {
+private fun GainCard(s: SdrState, vm: RadioViewModel) {
     SectionCard("Reception") {
         SwitchRow("Automatic gain", null, s.autoGain, vm::setAutoGain)
         AnimatedVisibility(!s.autoGain) {
@@ -635,8 +637,40 @@ private fun GainCard(s: SdrState, vm: RadioViewModel, mode: SdrMode?) {
                 Slider(value = s.gainDb, onValueChange = vm::setGainDb, valueRange = 0f..49.6f)
             }
         }
-        if (mode == SdrMode.AM) {
+    }
+}
+
+/** What is set once for the hardware and the place: the key, its options, the region. */
+@Composable
+private fun SettingsTab(vm: RadioViewModel) {
+    val s by vm.sdr.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SourceCard(s, vm)
+        SectionCard("Shortwave") {
             SwitchRow("Direct sampling", "V3 key only; not needed on V4/V4L", s.directSampling, vm::setDirectSampling)
+        }
+        SectionCard("Region") {
+            ChoiceGroup(RegionChoice.entries, s.region, { it.label }, vm::setRegion)
+            Text(
+                "Medium-wave steps and FM de-emphasis: 9 kHz and 50 µs, or 10 kHz and 75 µs in the Americas. " +
+                    "Auto follows the phone's country.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        SectionCard("About") {
+            Text("Radio $version")
+            Text(
+                "MIT License · github.com/UsernameAlreadyTakenSHT/Radio",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -712,8 +746,7 @@ private fun DabTab(vm: RadioViewModel) {
         }
         item {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                SourceCard(s, vm)
-                GainCard(s, vm, null)
+                GainCard(s, vm)
             }
         }
     }
