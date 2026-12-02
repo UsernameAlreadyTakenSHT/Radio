@@ -2,6 +2,8 @@ package io.github.usernamealreadytakensht.radio.web
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
@@ -22,6 +24,8 @@ data class NowPlaying(val station: String, val title: String? = null, val error:
 class WebPlayer(private val context: Context) {
     private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
     val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying.asStateFlow()
+
+    private val main = Handler(Looper.getMainLooper())
 
     private val future = MediaController.Builder(
         context,
@@ -63,9 +67,16 @@ class WebPlayer(private val context: Context) {
     private fun withController(block: (MediaController) -> Unit) =
         future.addListener({ block(future.get()) }, ContextCompat.getMainExecutor(context))
 
-    fun play(station: Station) {
+    /**
+     * Plays [station]. With [insist], for the alarm, it plays on the alarm stream, see
+     * [PlaybackService.useAlarmStream]. Started from the background, the player also asks for
+     * the audio focus before its service is in the foreground: Android refuses and the player
+     * pauses itself; asked again a moment later, with the service up, it plays.
+     */
+    fun play(station: Station, insist: Boolean = false) {
         _nowPlaying.value = NowPlaying(station.name)
         withController { c ->
+            PlaybackService.useAlarmStream(insist)
             c.setMediaItem(
                 MediaItem.Builder()
                     .setMediaId(station.uuid)
@@ -81,6 +92,13 @@ class WebPlayer(private val context: Context) {
             )
             c.prepare()
             c.play()
+            if (insist) {
+                for (delay in longArrayOf(1_500, 4_000, 8_000)) {
+                    main.postDelayed({
+                        if (c.currentMediaItem?.mediaId == station.uuid && !c.playWhenReady) c.play()
+                    }, delay)
+                }
+            }
         }
     }
 

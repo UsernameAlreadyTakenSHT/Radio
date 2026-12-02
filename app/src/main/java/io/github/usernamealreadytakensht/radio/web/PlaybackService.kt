@@ -18,6 +18,19 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val handler = Handler(Looper.getMainLooper())
     private var retries = 0
+    private var exo: ExoPlayer? = null
+    private var alarmStream = false
+
+    private fun attributes(alarm: Boolean) = AudioAttributes.Builder()
+        .setUsage(if (alarm) C.USAGE_ALARM else C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .build()
+
+    private fun setAlarmStream(on: Boolean) {
+        if (on == alarmStream) return
+        alarmStream = on
+        exo?.setAudioAttributes(attributes(on), true)
+    }
 
     /** Connects again to a stream that dropped, if it is still meant to play. */
     private val retry = Runnable {
@@ -37,15 +50,11 @@ class PlaybackService : MediaSessionService() {
         // The service can start before the screen: the proxy must be in place for the streams.
         WebProxy.install(Storage(this).loadProxy())
         val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                true,
-            )
+            .setAudioAttributes(attributes(alarm = false), true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        exo = player
+        current = this
         // A live stream that stops did not finish: the network dropped (a tunnel, Wi-Fi to
         // mobile data) or the server closed the connection. Try again, less and less often.
         player.addListener(object : Player.Listener {
@@ -78,6 +87,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(retry)
+        if (current === this) current = null
+        exo = null
         session?.run {
             player.release()
             release()
@@ -87,6 +98,19 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        /** The running service, for [useAlarmStream]; touched on the main thread only. */
+        private var current: PlaybackService? = null
+
+        /**
+         * Plays as an alarm (alarm volume, alarm stream) or as media. Since Android 17 an app
+         * woken in the background may only sound through the alarm stream, and only with the
+         * exact alarm permission: what the radio alarm needs. To call on the main thread,
+         * before the station starts.
+         */
+        fun useAlarmStream(on: Boolean) {
+            current?.setAlarmStream(on)
+        }
+
         private val RETRY_DELAYS_MS = longArrayOf(1_000, 3_000, 6_000, 12_000, 25_000, 50_000)
 
         /** Errors of a connection that failed or dropped, as opposed to a stream that cannot be played. */

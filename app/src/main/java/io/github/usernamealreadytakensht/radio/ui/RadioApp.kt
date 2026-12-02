@@ -386,7 +386,7 @@ internal fun <T> ChoiceGroup(options: List<T>, selected: T, label: (T) -> String
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
+internal fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -717,7 +717,7 @@ private fun SourceCard(s: SdrState, vm: RadioController) {
 }
 
 @Composable
-private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onChange(!checked) },
         verticalAlignment = Alignment.CenterVertically,
@@ -810,6 +810,7 @@ private fun SettingsTab(vm: RadioController) {
                 OutlinedButton(onClick = vm::clearCache, enabled = web.cacheBytes > 0) { Text("Clear") }
             }
         }
+        AlarmCard(vm)
         SectionCard("DAB+") {
             SwitchRow("Slideshow", "Pictures sent by the station: cover, logo, programme", dab.slideshow, vm::setSlideshow)
         }

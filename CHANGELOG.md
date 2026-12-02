@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Alarm**: a webradio favourite starts by itself at a set time, every day or once (Settings, "Alarm" card), at the phone's alarm volume. The app does not have to be open, and the alarm survives a restart of the phone. Nothing rings instead if the station cannot be reached.
 - **Webradio**: a cache on the phone. Station logos are kept for a month instead of being fetched at every launch; the list of a search shows at once from its last answer, then refreshes, and still shows without network; the countries and languages of the filters are asked once a week. Settings shows its size and has a Clear button; 23 MB at most.
 - **Favourites**: a Favourites button opens them as a list, in Webradio, FM, AM and DAB+, instead of the row of chips; a tap plays, the cross removes.
 - **Webradio**: a Recent button lists the last 15 stations listened to (10 seconds at least), kept on the phone; it can be cleared, and turned off in Settings.

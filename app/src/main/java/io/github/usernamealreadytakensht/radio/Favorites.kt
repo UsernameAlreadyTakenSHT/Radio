@@ -82,6 +82,19 @@ class Storage(context: Context) {
         get() = prefs.getBoolean("logos", true)
         set(value) = prefs.edit().putBoolean("logos", value).apply()
 
+    fun loadAlarm() = AlarmConfig(
+        enabled = prefs.getBoolean("alarmOn", false),
+        hour = prefs.getInt("alarmHour", 7).coerceIn(0, 23),
+        minute = prefs.getInt("alarmMinute", 0).coerceIn(0, 59),
+        daily = prefs.getBoolean("alarmDaily", true),
+        favoriteKey = prefs.getString("alarmStation", null),
+    )
+
+    fun saveAlarm(a: AlarmConfig) {
+        prefs.edit().putBoolean("alarmOn", a.enabled).putInt("alarmHour", a.hour).putInt("alarmMinute", a.minute)
+            .putBoolean("alarmDaily", a.daily).putString("alarmStation", a.favoriteKey).apply()
+    }
+
     /** Whether the webradio stations listened to are remembered. */
     var recent: Boolean
         get() = prefs.getBoolean("recent", true)

@@ -32,6 +32,10 @@ import kotlinx.coroutines.CoroutineScope
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -223,6 +227,35 @@ class RadioController private constructor(private val app: Application) {
         storage.saveFavorites(list)
     }
 
+    // ---- Alarm ----
+
+    private val _alarm = MutableStateFlow(storage.loadAlarm())
+    val alarm = _alarm.asStateFlow()
+
+    /**
+     * The favourites the alarm can start by itself: the webradio ones. FM, AM and DAB+ need
+     * the key, whose driver app only the screen can open.
+     */
+    val alarmChoices: StateFlow<List<Favorite>> =
+        _favorites.map { list -> list.filterIsInstance<Favorite.Web>() }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    fun setAlarm(change: (AlarmConfig) -> AlarmConfig) {
+        val alarm = _alarm.updateAndGet(change)
+        storage.saveAlarm(alarm)
+        Alarm.schedule(app, alarm)
+    }
+
+    /** After a restart or a change of the clock: the system alarm is set again. */
+    fun rescheduleAlarm() = Alarm.schedule(app, _alarm.value)
+
+    /** The alarm fires: its station starts, and the alarm is set for tomorrow or turned off. */
+    fun ringAlarm() {
+        val a = _alarm.value
+        val station = _favorites.value.firstOrNull { it.key == a.favoriteKey }.takeIf { a.enabled }
+        if (station is Favorite.Web) playWeb(station.station, insist = true)
+        setAlarm { if (it.daily) it else it.copy(enabled = false) }
+    }
+
     fun playFavorite(f: Favorite) = when (f) {
         is Favorite.Web -> playWeb(f.station)
         is Favorite.Tuned -> playTuned(f.mode, f.frequencyHz)
@@ -262,6 +295,8 @@ class RadioController private constructor(private val app: Application) {
     private var searchJob: Job? = null
 
     init {
+        // The system forgets its alarms when the app is updated.
+        rescheduleAlarm()
         // Before the first connection.
         WebProxy.install(_web.value.proxy)
         WebCache.init(app.cacheDir)
@@ -412,11 +447,12 @@ class RadioController private constructor(private val app: Application) {
         }
     }
 
-    fun playWeb(station: Station) {
+    /** [insist]: started from the background by the alarm, see [WebPlayer.play]. */
+    fun playWeb(station: Station, insist: Boolean = false) {
         resume = null
         stopSdr()
         stopDab()
-        webPlayer.play(station)
+        webPlayer.play(station, insist)
         // Listened to for a while, without an error: worth remembering. A station only tried is not.
         recentJob?.cancel()
         if (_web.value.recent) {
