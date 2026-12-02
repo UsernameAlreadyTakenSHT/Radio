@@ -848,7 +848,7 @@ private fun SettingsTab(vm: RadioController) {
         SectionCard("About") {
             Text("Radio $version")
             Text(
-                "MIT License · github.com/UsernameAlreadyTakenSHT/Radio",
+                "GPL-3.0-or-later · github.com/UsernameAlreadyTakenSHT/Radio",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

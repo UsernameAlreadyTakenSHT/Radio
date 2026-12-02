@@ -72,4 +72,8 @@ gradlew assembleDebug testDebugUnitTest
 | [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer, HLS, session) | The Android Open Source Project | Apache-2.0 |
 | [Kotlin & kotlinx](https://github.com/JetBrains/kotlin) (coroutines) | JetBrains s.r.o. and Kotlin contributors | Apache-2.0 |
 
-Project licensed under the [MIT License](LICENSE).
+Copyright (C) 2026 UsernameAlreadyTakenSHT
+
+This program is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Versions up to 0.1.4 were released under the MIT License.

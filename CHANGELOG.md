@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Licence**: the app is now under the GNU General Public License, version 3 or later, instead of MIT. Versions up to 0.1.4 stay under MIT.
+
 ## v0.1.4 — 2026-12-02
 
 ### Added
