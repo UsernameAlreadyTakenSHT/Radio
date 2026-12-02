@@ -42,6 +42,16 @@ class Storage(context: Context) {
         prefs.edit().putString("favorites", a.toString()).apply()
     }
 
+    /** Source settings: (network source?, host, port). */
+    fun loadSource(): Triple<Boolean, String, String>? {
+        val host = prefs.getString("host", null) ?: return null
+        return Triple(prefs.getBoolean("network", false), host, prefs.getString("port", "1234")!!)
+    }
+
+    fun saveSource(network: Boolean, host: String, port: String) {
+        prefs.edit().putBoolean("network", network).putString("host", host).putString("port", port).apply()
+    }
+
     fun loadDabStations(): List<DabStation> = runCatching {
         val a = JSONArray(prefs.getString("dab", "[]"))
         (0 until a.length()).map { dabStation(a.getJSONObject(it)) }

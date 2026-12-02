@@ -225,8 +225,14 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- FM / AM ----
 
-    private val _sdr = MutableStateFlow(SdrState())
+    private val _sdr = MutableStateFlow(
+        storage.loadSource()?.let { (network, host, port) ->
+            SdrState(source = if (network) SdrSource.NETWORK else SdrSource.LOCAL, host = host, port = port)
+        } ?: SdrState(),
+    )
     val sdr = _sdr.asStateFlow()
+
+    private fun saveSource() = _sdr.value.let { storage.saveSource(it.source == SdrSource.NETWORK, it.host, it.port) }
 
     private val receiver = SdrReceiver(object : SdrReceiver.Listener {
         override fun onConnected(tuner: String) = _sdr.update { it.copy(connecting = false, tuner = tuner) }
@@ -237,9 +243,20 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         }
     })
 
-    fun setSource(source: SdrSource) = _sdr.update { it.copy(source = source) }
-    fun setHost(host: String) = _sdr.update { it.copy(host = host.trim()) }
-    fun setPort(port: String) = _sdr.update { it.copy(port = port.filter(Char::isDigit).take(5)) }
+    fun setSource(source: SdrSource) {
+        _sdr.update { it.copy(source = source) }
+        saveSource()
+    }
+
+    fun setHost(host: String) {
+        _sdr.update { it.copy(host = host.trim()) }
+        saveSource()
+    }
+
+    fun setPort(port: String) {
+        _sdr.update { it.copy(port = port.filter(Char::isDigit).take(5)) }
+        saveSource()
+    }
 
     fun setDirectSampling(on: Boolean) {
         _sdr.update { it.copy(directSampling = on) }
