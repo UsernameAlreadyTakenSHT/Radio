@@ -87,19 +87,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.usernamealreadytakensht.radio.AmBandwidth
 import io.github.usernamealreadytakensht.radio.BuiltInFm
 import io.github.usernamealreadytakensht.radio.DabState
-import io.github.usernamealreadytakensht.radio.FM_MAX_HZ
-import io.github.usernamealreadytakensht.radio.FM_MIN_HZ
-import io.github.usernamealreadytakensht.radio.FM_STEP_HZ
 import io.github.usernamealreadytakensht.radio.Favorite
-import io.github.usernamealreadytakensht.radio.RadioViewModel
-import io.github.usernamealreadytakensht.radio.Region
+import io.github.usernamealreadytakensht.radio.RadioController
 import io.github.usernamealreadytakensht.radio.RegionChoice
 import io.github.usernamealreadytakensht.radio.SdrSource
 import io.github.usernamealreadytakensht.radio.SdrState
+import io.github.usernamealreadytakensht.radio.dialBand
+import io.github.usernamealreadytakensht.radio.tuningBand
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import java.util.Locale
@@ -117,20 +114,16 @@ private val TABS = listOf(
 )
 
 
-/** AM outside the medium-wave band: shortwave stations sit on a 5 kHz grid. */
-private const val SW_MIN = 500_000L
-private const val SW_MAX = 30_000_000L
-private const val SW_STEP = 5_000L
-
 fun formatFrequency(mode: SdrMode, hz: Long): String = when (mode) {
     SdrMode.FM -> String.format(Locale.US, "%.1f MHz", hz / 1e6)
     SdrMode.AM -> if (hz < 2_000_000) "${hz / 1000} kHz" else String.format(Locale.US, "%.3f MHz", hz / 1e6)
 }
 
 @Composable
-fun RadioApp(vm: RadioViewModel = viewModel()) {
+fun RadioApp() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val vm = remember { RadioController.get(context) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
         // Notifications: webradio controls, and the "listening" one for FM, AM and DAB+.
@@ -188,7 +181,7 @@ fun RadioApp(vm: RadioViewModel = viewModel()) {
 
 /** What is playing, above the navigation bar: sleep timer and stop. */
 @Composable
-private fun NowPlayingBar(vm: RadioViewModel) {
+private fun NowPlayingBar(vm: RadioController) {
     val web by vm.nowPlaying.collectAsStateWithLifecycle()
     val sdr by vm.sdr.collectAsStateWithLifecycle()
     val dab by vm.dabState.collectAsStateWithLifecycle()
@@ -361,7 +354,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun WebTab(vm: RadioViewModel) {
+private fun WebTab(vm: RadioController) {
     val s by vm.web.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val now by vm.nowPlaying.collectAsStateWithLifecycle()
@@ -412,17 +405,15 @@ private fun WebTab(vm: RadioViewModel) {
 }
 
 @Composable
-private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
+private fun SdrTab(vm: RadioController, mode: SdrMode) {
     val s by vm.sdr.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val freq = s.frequency(mode)
     val active = s.activeMode == mode
     // The dial covers the broadcast band.
-    val (bandMin, bandMax, bandStep) =
-        if (mode == SdrMode.FM) Triple(FM_MIN_HZ, FM_MAX_HZ, FM_STEP_HZ) else Triple(Region.mwMin, Region.mwMax, Region.mwStep)
+    val (bandMin, bandMax, bandStep) = dialBand(mode)
     // The buttons and the seek follow the frequency: on shortwave they stay on shortwave.
-    val (min, max, step) =
-        if (mode == SdrMode.AM && freq !in bandMin..bandMax) Triple(SW_MIN, SW_MAX, SW_STEP) else Triple(bandMin, bandMax, bandStep)
+    val (min, max, step) = tuningBand(mode, freq)
     val rds = s.rdsInfo.takeIf { active && mode == SdrMode.FM }
     // A favourite takes the station's name when RDS gives one.
     val here = Favorite.Tuned(mode, freq, rds?.name ?: formatFrequency(mode, freq))
@@ -531,7 +522,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
 
 /** The stations of the band: a scan fills the list, a tap tunes. */
 @Composable
-private fun FmStations(s: SdrState, favorites: List<Favorite>, vm: RadioViewModel) {
+private fun FmStations(s: SdrState, favorites: List<Favorite>, vm: RadioController) {
     val scanning = s.scanProgress != null
     SectionCard("Stations") {
         Button(onClick = { if (scanning) vm.stopFmScan() else vm.scanFm() }) {
@@ -616,7 +607,7 @@ private fun ShortwaveEntry(onTune: (Long) -> Unit) {
 }
 
 @Composable
-private fun SourceCard(s: SdrState, vm: RadioViewModel) {
+private fun SourceCard(s: SdrState, vm: RadioController) {
     SectionCard("Source") {
         ChoiceGroup(
             listOf(SdrSource.LOCAL, SdrSource.NETWORK),
@@ -676,7 +667,7 @@ private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange
 }
 
 @Composable
-private fun GainCard(s: SdrState, vm: RadioViewModel) {
+private fun GainCard(s: SdrState, vm: RadioController) {
     SectionCard("Reception") {
         SwitchRow("Automatic gain", null, s.autoGain, vm::setAutoGain)
         AnimatedVisibility(!s.autoGain) {
@@ -690,7 +681,7 @@ private fun GainCard(s: SdrState, vm: RadioViewModel) {
 
 /** What is set once for the hardware and the place: the key, its options, the region. */
 @Composable
-private fun SettingsTab(vm: RadioViewModel) {
+private fun SettingsTab(vm: RadioController) {
     val s by vm.sdr.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val version = remember {
@@ -727,7 +718,7 @@ private fun SettingsTab(vm: RadioViewModel) {
 }
 
 @Composable
-private fun DabTab(vm: RadioViewModel) {
+private fun DabTab(vm: RadioController) {
     val d by vm.dabState.collectAsStateWithLifecycle()
     val s by vm.sdr.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()

@@ -2,9 +2,8 @@ package io.github.usernamealreadytakensht.radio
 
 import java.util.Locale
 import android.app.Application
+import android.content.Context
 import android.os.SystemClock
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import io.github.usernamealreadytakensht.radio.dab.DabChannel
 import io.github.usernamealreadytakensht.radio.dab.DabReceiver
 import io.github.usernamealreadytakensht.radio.dab.DabStation
@@ -21,7 +20,10 @@ import io.github.usernamealreadytakensht.radio.ui.formatFrequency
 import io.github.usernamealreadytakensht.radio.web.RadioBrowser
 import io.github.usernamealreadytakensht.radio.web.Station
 import io.github.usernamealreadytakensht.radio.web.WebPlayer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -106,7 +108,13 @@ data class DabState(
     fun scanEnded() = copy(scanning = false, scanProgress = null, scanFraction = null)
 }
 
-class RadioViewModel(app: Application) : AndroidViewModel(app) {
+/**
+ * Everything the app plays and knows, for the screen to show and command. There is one for the
+ * whole process, not one per screen: with [ListeningService] in the foreground, FM, AM and DAB+
+ * go on when the app is swiped away, and the screen finds them again when it comes back.
+ */
+class RadioController private constructor(private val app: Application) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val storage = Storage(app)
 
     /** A call, another player or unplugged headphones stop FM, AM and DAB+. */
@@ -150,7 +158,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _sleepAt.value = SystemClock.elapsedRealtime() + minutes * 60_000L
-        sleepJob = viewModelScope.launch {
+        sleepJob = scope.launch {
             delay(minutes * 60_000L)
             _sleepAt.value = null
             stopAll()
@@ -169,7 +177,15 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         search()
-        viewModelScope.launch { ListeningService.stops.collect { stopAll() } }
+        scope.launch {
+            ListeningService.commands.collect {
+                when (it) {
+                    ListeningService.Command.STOP -> stopAll()
+                    ListeningService.Command.NEXT -> skip(1)
+                    ListeningService.Command.PREVIOUS -> skip(-1)
+                }
+            }
+        }
     }
 
     fun setQuery(query: String) = _web.update { it.copy(query = query) }
@@ -182,7 +198,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     fun search() {
         searchJob?.cancel()
         val s = _web.value
-        searchJob = viewModelScope.launch {
+        searchJob = scope.launch {
             _web.update { it.copy(loading = true, error = null) }
             try {
                 val stations = RadioBrowser.search(s.query, if (s.countryOnly) Locale.getDefault().country.ifEmpty { null } else null)
@@ -192,6 +208,37 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 _web.update { it.copy(loading = false, error = "Station directory unreachable: ${e.message}") }
             }
+        }
+    }
+
+    /**
+     * Next or previous station, from the notification or a headset: among the favourites and
+     * the scanned stations of what is playing, or a seek when there are none.
+     */
+    private fun skip(direction: Int) {
+        val s = _sdr.value
+        val d = _dab.value
+        val mode = s.activeMode
+        if (mode != null) {
+            val current = s.frequency(mode)
+            val known = (
+                _favorites.value.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode }.map { it.frequencyHz } +
+                    if (mode == SdrMode.FM) s.fmStations.map { it.hz } else emptyList()
+                ).distinct().sorted()
+            val target = if (direction > 0) {
+                known.firstOrNull { it > current } ?: known.firstOrNull()
+            } else {
+                known.lastOrNull { it < current } ?: known.lastOrNull()
+            }
+            if (target != null) {
+                if (target != current) tune(mode, target)
+            } else {
+                val (min, max, step) = tuningBand(mode, current)
+                seek(mode, direction, min, max, step)
+            }
+        } else if (d.playing != null && d.stations.size > 1) {
+            val at = d.stations.indexOfFirst { it.channel == d.playing.channel && it.sid == d.playing.sid }
+            playDab(d.stations[(at + direction + d.stations.size) % d.stations.size])
         }
     }
 
@@ -248,14 +295,19 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     private fun updateNotification() {
         val s = _sdr.value
         val d = _dab.value
-        val text = when {
-            s.activeMode != null -> "${s.activeMode.name} ${formatFrequency(s.activeMode, s.frequency(s.activeMode))}" +
-                (s.rdsInfo?.name?.let { " · $it" } ?: "")
-            d.scanning -> "DAB+: scanning for stations"
-            d.playing != null -> "DAB+ ${d.playing.label}"
+        val mode = s.activeMode
+        // Title and second line of the notification, the lock screen and Bluetooth displays.
+        val shown: Pair<String, String>? = when {
+            mode != null -> {
+                val frequency = "${mode.name} ${formatFrequency(mode, s.frequency(mode))}"
+                val name = s.rdsInfo?.name
+                (name ?: frequency) to (s.rdsInfo?.text ?: if (name != null) frequency else "")
+            }
+            d.scanning -> "DAB+" to "Scanning for stations"
+            d.playing != null -> d.playing.label to (d.status?.text ?: "DAB+ · ${d.playing.ensemble}")
             else -> null
         }
-        ListeningService.update(getApplication(), text)
+        ListeningService.update(app, shown?.first, shown?.second ?: "")
         // Not while scanning: a scan plays nothing.
         focus.setActive(s.activeMode != null || d.playing != null)
     }
@@ -272,13 +324,11 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     private val receiver = SdrReceiver(object : SdrReceiver.Listener {
         override fun onConnected(tuner: String) = _sdr.update { it.copy(connecting = false, tuner = tuner) }
         override fun onSignal(db: Float, stereo: Boolean, rds: RdsInfo?, frequencyHz: Long) {
-            val before = _sdr.value.rdsInfo?.name
+            val before = _sdr.value.rdsInfo
             _sdr.update { it.copy(signalDb = db, stereo = stereo, rdsInfo = rds, signalHz = frequencyHz) }
             val name = rds?.name
-            if (name != before) {
-                updateNotification()
-                if (name != null) nameFmStation(frequencyHz, name)
-            }
+            if (name != before?.name || rds?.text != before?.text) updateNotification()
+            if (name != null && name != before?.name) nameFmStation(frequencyHz, name)
         }
 
         override fun onStopped(error: String?) {
@@ -435,7 +485,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     fun scanFm() {
         seekJob?.cancel()
         fmScanJob?.cancel()
-        fmScanJob = viewModelScope.launch {
+        fmScanJob = scope.launch {
             val mode = SdrMode.FM
             fmScanReturn = _sdr.value.fmHz
             _sdr.update { it.copy(scanProgress = "Connecting…", scanFraction = 0f, error = null) }
@@ -500,7 +550,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     fun seek(mode: SdrMode, direction: Int, min: Long, max: Long, step: Long) {
         if (_sdr.value.activeMode != mode) return
         seekJob?.cancel()
-        seekJob = viewModelScope.launch {
+        seekJob = scope.launch {
             _sdr.update { it.copy(seeking = true) }
             var floor = Float.MAX_VALUE
             var f = _sdr.value.frequency(mode)
@@ -541,7 +591,11 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     val dabState = _dab.asStateFlow()
 
     private val dab = DabReceiver(object : DabReceiver.Listener {
-        override fun onStatus(status: DabStatus) = _dab.update { it.copy(status = status, connecting = false) }
+        override fun onStatus(status: DabStatus) {
+            val before = _dab.value.status?.text
+            _dab.update { it.copy(status = status, connecting = false) }
+            if (status.text != before) updateNotification()
+        }
         override fun onStopped(error: String?) {
             scanJob?.cancel()
             _dab.update { it.copy(playing = null, connecting = false, status = null, error = error).scanEnded() }
@@ -581,7 +635,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         scanJob?.cancel()
         _dab.update { it.copy(scanning = true, playing = null, scanProgress = "Connecting…", error = null, connecting = true) }
         startDab(DAB_CHANNELS.first(), null) {
-            scanJob = viewModelScope.launch { runScan() }
+            scanJob = scope.launch { runScan() }
         }
     }
 
@@ -658,20 +712,19 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         webPlayer.stop()
     }
 
-    override fun onCleared() {
-        receiver.stop()
-        dab.stop()
-        webPlayer.release()
-        ListeningService.update(getApplication(), null)
-        focus.setActive(false)
-    }
+    companion object {
+        @Volatile private var instance: RadioController? = null
 
-    private companion object {
-        const val FM_SCAN_MARGIN_DB = 8f
-        const val FM_NAME_WAIT_MS = 2_500L
-        const val SEEK_MARGIN_DB = 10f
+        /** The process's controller, created on first use (on the main thread). */
+        fun get(context: Context): RadioController = instance ?: synchronized(this) {
+            instance ?: RadioController(context.applicationContext as Application).also { instance = it }
+        }
+
+        private const val FM_SCAN_MARGIN_DB = 8f
+        private const val FM_NAME_WAIT_MS = 2_500L
+        private const val SEEK_MARGIN_DB = 10f
 
         /** Steps tried past the first that stands out, looking for the strongest. */
-        const val SEEK_PEAK_STEPS = 3
+        private const val SEEK_PEAK_STEPS = 3
     }
 }

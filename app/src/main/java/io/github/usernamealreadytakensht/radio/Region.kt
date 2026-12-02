@@ -1,11 +1,27 @@
 package io.github.usernamealreadytakensht.radio
 
+import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import java.util.Locale
 
 /** The FM broadcast band, stepped by 100 kHz. */
 const val FM_MIN_HZ = 87_500_000L
 const val FM_MAX_HZ = 108_000_000L
 const val FM_STEP_HZ = 100_000L
+
+/** AM outside the medium-wave band: shortwave stations sit on a 5 kHz grid. */
+const val SW_MIN_HZ = 500_000L
+const val SW_MAX_HZ = 30_000_000L
+const val SW_STEP_HZ = 5_000L
+
+/** Lowest and highest frequency and step of the broadcast band of [mode]: what the dial covers. */
+fun dialBand(mode: SdrMode): Triple<Long, Long, Long> =
+    if (mode == SdrMode.FM) Triple(FM_MIN_HZ, FM_MAX_HZ, FM_STEP_HZ) else Triple(Region.mwMin, Region.mwMax, Region.mwStep)
+
+/** The same for stepping and seeking from [hz]: on shortwave they stay on shortwave. */
+fun tuningBand(mode: SdrMode, hz: Long): Triple<Long, Long, Long> {
+    val dial = dialBand(mode)
+    return if (mode == SdrMode.AM && hz !in dial.first..dial.second) Triple(SW_MIN_HZ, SW_MAX_HZ, SW_STEP_HZ) else dial
+}
 
 /** How [Region] is chosen: from the phone's country, or by hand in the settings. */
 enum class RegionChoice(val label: String) { AUTO("Auto"), EUROPE("Europe"), AMERICAS("Americas") }
