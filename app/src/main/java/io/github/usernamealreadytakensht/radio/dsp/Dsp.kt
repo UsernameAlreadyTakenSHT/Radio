@@ -82,6 +82,25 @@ fun powerDb(i: FloatArray, q: FloatArray, count: Int): Float {
     return (10 * log10(acc / count + 1e-12)).toFloat()
 }
 
+/**
+ * Indices of the stations in a sweep of a band, one level in dB per channel: local maxima at
+ * least [marginDb] above the quiet quarter of the band, the stronger one winning when two are
+ * neighbours (a station spills onto the channels next to it).
+ */
+fun bandPeaks(levels: FloatArray, marginDb: Float): List<Int> {
+    if (levels.size < 3) return emptyList()
+    val floor = levels.sorted()[levels.size / 4]
+    val candidates = levels.indices.filter { k ->
+        levels[k] > floor + marginDb &&
+            (k == 0 || levels[k] >= levels[k - 1]) && (k == levels.lastIndex || levels[k] > levels[k + 1])
+    }
+    val kept = ArrayList<Int>()
+    for (k in candidates.sortedByDescending { levels[it] }) {
+        if (kept.none { kotlin.math.abs(it - k) <= 1 }) kept += k
+    }
+    return kept.sorted()
+}
+
 /** Polar discriminator: output 1.0 at the given deviation. */
 class FmDemodulator(sampleRate: Double, deviationHz: Double) {
     private val gain = (sampleRate / (2 * PI * deviationHz)).toFloat()

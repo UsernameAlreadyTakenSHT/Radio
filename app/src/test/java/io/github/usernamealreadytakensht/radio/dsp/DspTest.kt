@@ -86,6 +86,17 @@ class DspTest {
         (from + 1 until x.size).count { (x[it - 1] < 0) != (x[it] < 0) }
 
     @Test
+    fun bandPeaksFindsStations() {
+        // Noise around −40 dB; stations at 10 (with skirts), 30 and 31 (the stronger wins), 59.
+        val levels = FloatArray(60) { -40f + (it % 3) }
+        levels[9] = -25f; levels[10] = -10f; levels[11] = -22f
+        levels[30] = -15f; levels[31] = -12f
+        levels[59] = -20f
+        assertEquals(listOf(10, 31, 59), bandPeaks(levels, 8f))
+        assertEquals(emptyList<Int>(), bandPeaks(FloatArray(60) { -40f + (it % 3) }, 8f))
+    }
+
+    @Test
     fun fmRecoversTone() {
         val fs = IQ_RATE.toDouble()
         val n = (fs * 0.5).toInt()

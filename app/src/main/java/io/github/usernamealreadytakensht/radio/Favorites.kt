@@ -73,6 +73,17 @@ class Storage(context: Context) {
             .apply()
     }
 
+    fun loadFmStations(): List<FmStation> = runCatching {
+        val a = JSONArray(prefs.getString("fm", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> FmStation(o.getLong("hz"), o.optString("name").ifEmpty { null }) } }
+    }.getOrDefault(emptyList())
+
+    fun saveFmStations(list: List<FmStation>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("hz", it.hz).put("name", it.name ?: "")) }
+        prefs.edit().putString("fm", a.toString()).apply()
+    }
+
     fun loadDabStations(): List<DabStation> = runCatching {
         val a = JSONArray(prefs.getString("dab", "[]"))
         (0 until a.length()).map { dabStation(a.getJSONObject(it)) }

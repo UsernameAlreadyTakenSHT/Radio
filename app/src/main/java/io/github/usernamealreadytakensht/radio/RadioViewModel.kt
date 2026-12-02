@@ -12,6 +12,7 @@ import io.github.usernamealreadytakensht.radio.dab.DabStatus
 import io.github.usernamealreadytakensht.radio.dab.DAB_CHANNELS
 import io.github.usernamealreadytakensht.radio.dab.dabChannel
 import io.github.usernamealreadytakensht.radio.dsp.RdsInfo
+import io.github.usernamealreadytakensht.radio.dsp.bandPeaks
 import io.github.usernamealreadytakensht.radio.sdr.Gain
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
@@ -42,6 +43,9 @@ data class WebState(
 
 enum class SdrSource { LOCAL, NETWORK }
 
+/** An FM station found by a scan of the band; [name] from RDS when it sends one. */
+data class FmStation(val hz: Long, val name: String?)
+
 /** AM channel filter: half-bandwidth in Hz. */
 enum class AmBandwidth(val hz: Double, val label: String) {
     NARROW(3_000.0, "Narrow"),
@@ -67,6 +71,12 @@ data class SdrState(
     val rds: Boolean = true,
     /** What RDS says about the FM station being received. */
     val rdsInfo: RdsInfo? = null,
+    /** Frequency [signalDb] was measured on. */
+    val signalHz: Long = 0,
+    val fmStations: List<FmStation> = emptyList(),
+    /** What the FM band scan is doing, null when it is not running; 0–1 in [scanFraction]. */
+    val scanProgress: String? = null,
+    val scanFraction: Float = 0f,
     /** Mode being received; null when stopped. */
     val activeMode: SdrMode? = null,
     val connecting: Boolean = false,
@@ -121,11 +131,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun playFavorite(f: Favorite) = when (f) {
         is Favorite.Web -> playWeb(f.station)
-        is Favorite.Tuned -> {
-            setFrequency(f.mode, f.frequencyHz)
-            if (_sdr.value.activeMode != f.mode) requestSdr(f.mode)
-            Unit
-        }
+        is Favorite.Tuned -> playTuned(f.mode, f.frequencyHz)
         is Favorite.Dab -> playDab(f.station)
     }
 
@@ -256,17 +262,23 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- FM / AM ----
 
-    private val _sdr = MutableStateFlow(storage.loadSdr().also { Region.choice = it.region })
+    private val _sdr = MutableStateFlow(
+        storage.loadSdr().also { Region.choice = it.region }.copy(fmStations = storage.loadFmStations()),
+    )
     val sdr = _sdr.asStateFlow()
 
     private fun saveSettings() = storage.saveSdr(_sdr.value)
 
     private val receiver = SdrReceiver(object : SdrReceiver.Listener {
         override fun onConnected(tuner: String) = _sdr.update { it.copy(connecting = false, tuner = tuner) }
-        override fun onSignal(db: Float, stereo: Boolean, rds: RdsInfo?) {
+        override fun onSignal(db: Float, stereo: Boolean, rds: RdsInfo?, frequencyHz: Long) {
             val before = _sdr.value.rdsInfo?.name
-            _sdr.update { it.copy(signalDb = db, stereo = stereo, rdsInfo = rds) }
-            if (rds?.name != before) updateNotification()
+            _sdr.update { it.copy(signalDb = db, stereo = stereo, rdsInfo = rds, signalHz = frequencyHz) }
+            val name = rds?.name
+            if (name != before) {
+                updateNotification()
+                if (name != null) nameFmStation(frequencyHz, name)
+            }
         }
 
         override fun onStopped(error: String?) {
@@ -350,6 +362,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopSdr() {
         seekJob?.cancel()
+        fmScanJob?.cancel()
         receiver.stop()
         _sdr.update { it.copy(activeMode = null, connecting = false, seeking = false, signalDb = null, stereo = false, rdsInfo = null) }
         updateNotification()
@@ -358,6 +371,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     /** A frequency chosen by hand: ends a seek in progress. */
     fun tune(mode: SdrMode, hz: Long) {
         seekJob?.cancel()
+        fmScanJob?.cancel()
         setFrequency(mode, hz)
     }
 
@@ -386,6 +400,98 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     private var seekJob: Job? = null
 
+    /** Tunes to [hz] and waits for the first level measured there; null if reception stopped. */
+    private suspend fun levelAt(mode: SdrMode, hz: Long): Float? {
+        setFrequency(mode, hz)
+        val s = withTimeoutOrNull(2_000) {
+            _sdr.first { it.activeMode != mode || (it.signalHz == hz && it.signalDb != null) }
+        }
+        return s?.takeIf { it.activeMode == mode }?.signalDb
+    }
+
+    // ---- FM band scan ----
+
+    private var fmScanJob: Job? = null
+
+    /** Tunes to a station of the list or a favourite, starting the receiver if need be. */
+    fun playTuned(mode: SdrMode, hz: Long) {
+        tune(mode, hz)
+        if (_sdr.value.activeMode != mode) requestSdr(mode)
+    }
+
+    /** Where the scan started from, to go back to when it ends or is stopped. */
+    private var fmScanReturn: Long? = null
+
+    fun stopFmScan() {
+        fmScanJob?.cancel()
+        fmScanReturn?.let { if (_sdr.value.activeMode == SdrMode.FM) setFrequency(SdrMode.FM, it) }
+        fmScanReturn = null
+    }
+
+    /**
+     * Measures every 100 kHz step of the FM band in silence, keeps the frequencies that stand
+     * out, then listens to each for its RDS name.
+     */
+    fun scanFm() {
+        seekJob?.cancel()
+        fmScanJob?.cancel()
+        fmScanJob = viewModelScope.launch {
+            val mode = SdrMode.FM
+            fmScanReturn = _sdr.value.fmHz
+            _sdr.update { it.copy(scanProgress = "Connecting…", scanFraction = 0f, error = null) }
+            try {
+                if (_sdr.value.activeMode != mode) requestSdr(mode)
+                val ready = withTimeoutOrNull(20_000) {
+                    _sdr.first { (it.activeMode == mode && !it.connecting && it.signalDb != null) || it.error != null }
+                }
+                if (ready == null || ready.error != null) return@launch
+                receiver.setMuted(true)
+
+                val steps = ((FM_MAX_HZ - FM_MIN_HZ) / FM_STEP_HZ).toInt() + 1
+                val levels = FloatArray(steps)
+                for (k in 0 until steps) {
+                    val hz = FM_MIN_HZ + k * FM_STEP_HZ
+                    _sdr.update { it.copy(scanProgress = formatFrequency(mode, hz), scanFraction = 0.7f * k / steps) }
+                    levels[k] = levelAt(mode, hz) ?: return@launch
+                }
+                val found = bandPeaks(levels, FM_SCAN_MARGIN_DB).map { FM_MIN_HZ + it * FM_STEP_HZ }
+
+                // RDS takes a second or two to spell a name; stations without it cost the full wait.
+                val stations = ArrayList<FmStation>()
+                for ((k, hz) in found.withIndex()) {
+                    _sdr.update {
+                        it.copy(scanProgress = "Station ${k + 1}/${found.size}", scanFraction = 0.7f + 0.3f * k / found.size)
+                    }
+                    levelAt(mode, hz) ?: return@launch
+                    val named = if (!_sdr.value.rds) null else withTimeoutOrNull(FM_NAME_WAIT_MS) {
+                        _sdr.first { it.activeMode != mode || (it.signalHz == hz && it.rdsInfo?.name != null) }
+                    }
+                    stations += FmStation(hz, named?.takeIf { it.activeMode == mode }?.rdsInfo?.name)
+                }
+                if (stations.isEmpty()) {
+                    _sdr.update { it.copy(error = "No FM station found. Check the antenna or raise the gain.") }
+                } else {
+                    storage.saveFmStations(stations)
+                    _sdr.update { it.copy(fmStations = stations) }
+                }
+                stopFmScan()
+            } finally {
+                // Cancelled by a stop or by tuning by hand: whoever cancelled sets the frequency.
+                receiver.setMuted(false)
+                _sdr.update { it.copy(scanProgress = null) }
+            }
+        }
+    }
+
+    /** RDS gave a name while listening: the station of the list at this frequency takes it. */
+    private fun nameFmStation(hz: Long, name: String) {
+        val list = _sdr.value.fmStations
+        if (list.none { it.hz == hz && it.name != name }) return
+        val renamed = list.map { if (it.hz == hz) it.copy(name = name) else it }
+        _sdr.update { it.copy(fmStations = renamed) }
+        storage.saveFmStations(renamed)
+    }
+
     /**
      * Steps [direction] (±1) through the band until the channel power stands out from the
      * quietest level met on the way, then on while it rises: the first step that stands out
@@ -402,11 +508,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                 val n = from + direction * step
                 return if (n > max) min else if (n < min) max else n
             }
-            suspend fun levelAt(hz: Long): Float? {
-                setFrequency(mode, hz)
-                delay(SEEK_SETTLE_MS)
-                return _sdr.value.signalDb
-            }
+            suspend fun levelAt(hz: Long) = levelAt(mode, hz)
             try {
                 repeat(((max - min) / step).toInt()) {
                     f = next(f)
@@ -565,7 +667,8 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
-        const val SEEK_SETTLE_MS = 400L
+        const val FM_SCAN_MARGIN_DB = 8f
+        const val FM_NAME_WAIT_MS = 2_500L
         const val SEEK_MARGIN_DB = 10f
 
         /** Steps tried past the first that stands out, looking for the strongest. */

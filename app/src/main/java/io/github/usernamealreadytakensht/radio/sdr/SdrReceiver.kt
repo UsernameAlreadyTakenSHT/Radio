@@ -26,7 +26,8 @@ data class Gain(val tenthsDb: Int?)
 class SdrReceiver(private val listener: Listener) {
     interface Listener {
         fun onConnected(tuner: String)
-        fun onSignal(db: Float, stereo: Boolean, rds: RdsInfo?)
+        /** [frequencyHz]: the station the level was measured on. */
+        fun onSignal(db: Float, stereo: Boolean, rds: RdsInfo?, frequencyHz: Long)
         fun onStopped(error: String?)
     }
 
@@ -42,6 +43,7 @@ class SdrReceiver(private val listener: Listener) {
         gain: Gain,
     ) {
         @Volatile var active = true
+        @Volatile var muted = false
         @Volatile var client: RtlTcpClient? = null
         val pendingFrequency = AtomicLong(frequencyHz)
         val pendingGain = AtomicReference<Gain?>(gain)
@@ -76,6 +78,11 @@ class SdrReceiver(private val listener: Listener) {
 
     fun setGain(gain: Gain) {
         session?.pendingGain?.set(gain)
+    }
+
+    /** Silence while a scan hops through the band. */
+    fun setMuted(muted: Boolean) {
+        session?.muted = muted
     }
 
     /** Turns the reading of the station name and text on or off (FM). */
@@ -120,6 +127,7 @@ class SdrReceiver(private val listener: Listener) {
                 val out = FloatArray(BLOCK)
                 var phase = 0
                 var lastReport = 0L
+                var tuned = 0L
                 while (s.active) {
                     val f = s.pendingFrequency.getAndSet(-1)
                     // Tuned fs/4 above the station, see convertShiftQuarter.
@@ -129,6 +137,10 @@ class SdrReceiver(private val listener: Listener) {
                         // the seek would lag behind.
                         c.discardBuffered(0)
                         fm?.resetRds()
+                        tuned = f
+                        // The first level on the new frequency is reported 150 ms from now,
+                        // once the tuner has settled: seek and scan wait for it.
+                        lastReport = SystemClock.elapsedRealtime() - REPORT_MS + 150
                     }
                     fm?.rdsEnabled = s.rds
                     s.pendingGain.getAndSet(null)?.let { g ->
@@ -140,12 +152,13 @@ class SdrReceiver(private val listener: Listener) {
                     c.readFully(raw)
                     phase = convertShiftQuarter(raw, BLOCK, i, q, phase)
                     val n = chain.process(i, q, BLOCK, out)
+                    if (s.muted) out.fill(0f, 0, 2 * n)
                     audio.write(out, 0, 2 * n, AudioTrack.WRITE_BLOCKING)
 
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastReport >= 300) {
+                    if (now - lastReport >= REPORT_MS) {
                         lastReport = now
-                        notify(s) { listener.onSignal(chain.signalDb, chain.stereo, chain.rds) }
+                        notify(s) { listener.onSignal(chain.signalDb, chain.stereo, chain.rds, tuned) }
                     }
                 }
             }
@@ -190,5 +203,8 @@ class SdrReceiver(private val listener: Listener) {
     private companion object {
         /** I/Q pairs per block: about 28 ms. */
         const val BLOCK = 32_768
+
+        /** Interval between two signal reports. */
+        const val REPORT_MS = 300L
     }
 }

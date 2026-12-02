@@ -91,6 +91,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.usernamealreadytakensht.radio.AmBandwidth
 import io.github.usernamealreadytakensht.radio.BuiltInFm
 import io.github.usernamealreadytakensht.radio.DabState
+import io.github.usernamealreadytakensht.radio.FM_MAX_HZ
+import io.github.usernamealreadytakensht.radio.FM_MIN_HZ
+import io.github.usernamealreadytakensht.radio.FM_STEP_HZ
 import io.github.usernamealreadytakensht.radio.Favorite
 import io.github.usernamealreadytakensht.radio.RadioViewModel
 import io.github.usernamealreadytakensht.radio.Region
@@ -113,9 +116,6 @@ private val TABS = listOf(
     Dest("Settings", RadioIcons.Tune),
 )
 
-private const val FM_MIN = 87_500_000L
-private const val FM_MAX = 108_000_000L
-private const val FM_STEP = 100_000L
 
 /** AM outside the medium-wave band: shortwave stations sit on a 5 kHz grid. */
 private const val SW_MIN = 500_000L
@@ -419,7 +419,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
     val active = s.activeMode == mode
     // The dial covers the broadcast band.
     val (bandMin, bandMax, bandStep) =
-        if (mode == SdrMode.FM) Triple(FM_MIN, FM_MAX, FM_STEP) else Triple(Region.mwMin, Region.mwMax, Region.mwStep)
+        if (mode == SdrMode.FM) Triple(FM_MIN_HZ, FM_MAX_HZ, FM_STEP_HZ) else Triple(Region.mwMin, Region.mwMax, Region.mwStep)
     // The buttons and the seek follow the frequency: on shortwave they stay on shortwave.
     val (min, max, step) =
         if (mode == SdrMode.AM && freq !in bandMin..bandMax) Triple(SW_MIN, SW_MAX, SW_STEP) else Triple(bandMin, bandMax, bandStep)
@@ -515,6 +515,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                 }
                 SectionCard("Any frequency") { ShortwaveEntry { vm.tune(SdrMode.AM, it) } }
             }
+            if (mode == SdrMode.FM) FmStations(s, favorites, vm)
             if (mode == SdrMode.FM) BuiltInFmCard()
             GainCard(s, vm)
             if (mode == SdrMode.AM) {
@@ -524,6 +525,42 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+    }
+}
+
+/** The stations of the band: a scan fills the list, a tap tunes. */
+@Composable
+private fun FmStations(s: SdrState, favorites: List<Favorite>, vm: RadioViewModel) {
+    val scanning = s.scanProgress != null
+    SectionCard("Stations") {
+        Button(onClick = { if (scanning) vm.stopFmScan() else vm.scanFm() }) {
+            Icon(if (scanning) RadioIcons.Stop else RadioIcons.Search, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (scanning) "Stop scanning" else "Scan the band")
+        }
+        s.scanProgress?.let { progress ->
+            Text(progress, style = MaterialTheme.typography.bodyMedium)
+            LinearWavyProgressIndicator(progress = { s.scanFraction }, modifier = Modifier.fillMaxWidth())
+        }
+        if (s.fmStations.isEmpty() && !scanning) {
+            Text(
+                "A scan listens to the whole band (under a minute, in silence) and lists the stations it finds.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        for (st in s.fmStations) {
+            val frequency = formatFrequency(SdrMode.FM, st.hz)
+            val fav = Favorite.Tuned(SdrMode.FM, st.hz, st.name ?: frequency)
+            val playing = s.activeMode == SdrMode.FM && s.fmHz == st.hz && !scanning
+            ListItem(
+                headlineContent = { Text(st.name ?: frequency, fontWeight = if (playing) FontWeight.Bold else null) },
+                supportingContent = { if (st.name != null) Text(frequency) },
+                leadingContent = { StationBadge(st.name ?: "FM", playing) },
+                trailingContent = { Star(favorites.any { it.key == fav.key }) { vm.toggleFavorite(fav) } },
+                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                modifier = Modifier.clickable { vm.playTuned(SdrMode.FM, st.hz) },
+            )
         }
     }
 }

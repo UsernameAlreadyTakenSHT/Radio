@@ -2,6 +2,11 @@ package io.github.usernamealreadytakensht.radio
 
 import java.util.Locale
 
+/** The FM broadcast band, stepped by 100 kHz. */
+const val FM_MIN_HZ = 87_500_000L
+const val FM_MAX_HZ = 108_000_000L
+const val FM_STEP_HZ = 100_000L
+
 /** How [Region] is chosen: from the phone's country, or by hand in the settings. */
 enum class RegionChoice(val label: String) { AUTO("Auto"), EUROPE("Europe"), AMERICAS("Americas") }
 
