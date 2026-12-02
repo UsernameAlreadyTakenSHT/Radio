@@ -1,0 +1,25 @@
+package io.github.usernamealreadytakensht.radio
+
+import java.util.Locale
+
+/**
+ * Broadcast conventions that differ between parts of the world, taken from the phone's country:
+ * the Americas (ITU region 2) space medium-wave stations by 10 kHz and use a 75 µs FM
+ * de-emphasis; the rest of the world uses 9 kHz and, South Korea apart, 50 µs.
+ */
+object Region {
+    private val AMERICAS = setOf(
+        "US", "CA", "MX", "GT", "BZ", "SV", "HN", "NI", "CR", "PA", "CU", "DO", "HT", "JM", "PR", "BS", "BB", "TT",
+        "CO", "VE", "EC", "PE", "BO", "CL", "AR", "UY", "PY", "BR", "GY", "SR",
+    )
+
+    private val country get() = Locale.getDefault().country.uppercase(Locale.ROOT)
+    val americas get() = country in AMERICAS
+
+    val mwMin: Long get() = if (americas) 530_000 else 531_000
+    val mwMax: Long get() = if (americas) 1_700_000 else 1_602_000
+    val mwStep: Long get() = if (americas) 10_000 else 9_000
+
+    /** Time constant of the FM de-emphasis, in seconds. */
+    val fmDeEmphasis: Double get() = if (americas || country == "KR") 75e-6 else 50e-6
+}

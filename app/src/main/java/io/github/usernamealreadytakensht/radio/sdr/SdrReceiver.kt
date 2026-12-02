@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.SystemClock
+import io.github.usernamealreadytakensht.radio.Region
 import io.github.usernamealreadytakensht.radio.dsp.AUDIO_RATE
 import io.github.usernamealreadytakensht.radio.dsp.AmChain
 import io.github.usernamealreadytakensht.radio.dsp.FmChain
@@ -103,7 +104,7 @@ class SdrReceiver(private val listener: Listener) {
                 notify(s) { listener.onConnected(c.tunerName) }
 
                 val audio = newAudioTrack().also { track = it; it.play() }
-                val chain = if (s.mode == SdrMode.FM) FmChain() else AmChain(s.amBandwidthHz)
+                val chain = if (s.mode == SdrMode.FM) FmChain(deEmphasis = Region.fmDeEmphasis) else AmChain(s.amBandwidthHz)
                 val raw = ByteArray(BLOCK * 2)
                 val i = FloatArray(BLOCK)
                 val q = FloatArray(BLOCK)

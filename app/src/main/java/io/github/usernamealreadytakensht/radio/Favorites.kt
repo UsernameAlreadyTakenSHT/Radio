@@ -50,7 +50,7 @@ class Storage(context: Context) {
             host = prefs.getString("host", null) ?: d.host,
             port = prefs.getString("port", null) ?: d.port,
             fmHz = prefs.getLong("fmHz", d.fmHz),
-            amHz = prefs.getLong("amHz", d.amHz),
+            amHz = prefs.getLong("amHz", if (Region.americas) 1_010_000 else d.amHz),
             autoGain = prefs.getBoolean("autoGain", d.autoGain),
             gainDb = prefs.getFloat("gainDb", d.gainDb),
             directSampling = prefs.getBoolean("directSampling", d.directSampling),

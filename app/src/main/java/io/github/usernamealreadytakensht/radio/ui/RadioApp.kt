@@ -92,6 +92,7 @@ import io.github.usernamealreadytakensht.radio.BuiltInFm
 import io.github.usernamealreadytakensht.radio.DabState
 import io.github.usernamealreadytakensht.radio.Favorite
 import io.github.usernamealreadytakensht.radio.RadioViewModel
+import io.github.usernamealreadytakensht.radio.Region
 import io.github.usernamealreadytakensht.radio.SdrSource
 import io.github.usernamealreadytakensht.radio.SdrState
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
@@ -112,9 +113,6 @@ private val TABS = listOf(
 private const val FM_MIN = 87_500_000L
 private const val FM_MAX = 108_000_000L
 private const val FM_STEP = 100_000L
-private const val MW_MIN = 531_000L
-private const val MW_MAX = 1_602_000L
-private const val MW_STEP = 9_000L
 
 fun formatFrequency(mode: SdrMode, hz: Long): String = when (mode) {
     SdrMode.FM -> String.format(Locale.US, "%.1f MHz", hz / 1e6)
@@ -404,7 +402,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val freq = s.frequency(mode)
     val active = s.activeMode == mode
-    val (min, max, step) = if (mode == SdrMode.FM) Triple(FM_MIN, FM_MAX, FM_STEP) else Triple(MW_MIN, MW_MAX, MW_STEP)
+    val (min, max, step) = if (mode == SdrMode.FM) Triple(FM_MIN, FM_MAX, FM_STEP) else Triple(Region.mwMin, Region.mwMax, Region.mwStep)
     val here = Favorite.Tuned(mode, freq, formatFrequency(mode, freq))
 
     Column(

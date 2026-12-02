@@ -69,15 +69,15 @@ class PilotPll(private val sampleRate: Double) {
  * when the pilot is there, the 38 kHz L−R subcarrier are filtered to 15 kHz, brought to 48 kHz
  * and de-emphasized. RDS would be decoded from the same multiplex, around 57 kHz.
  */
-class FmChain(private val allowStereo: Boolean = true) : DemodChain {
+class FmChain(private val allowStereo: Boolean = true, deEmphasis: Double = 50e-6) : DemodChain {
     private val channel = ComplexDecimator(lowpassTaps(72, 140e3, IQ_RATE.toDouble()), 4)
     private val demod = FmDemodulator(288e3, 75e3)
     private val audioTaps = lowpassTaps(301, 16e3, 288e3)
     private val mono = FirDecimator(audioTaps, 6)
     private val diff = FirDecimator(audioTaps, 6)
     private val pll = PilotPll(288e3)
-    private val deemphL = DeEmphasis(AUDIO_RATE.toDouble())
-    private val deemphR = DeEmphasis(AUDIO_RATE.toDouble())
+    private val deemphL = DeEmphasis(AUDIO_RATE.toDouble(), deEmphasis)
+    private val deemphR = DeEmphasis(AUDIO_RATE.toDouble(), deEmphasis)
     private var mpx = FloatArray(0)
     private var sub = FloatArray(0)
     private var m = FloatArray(0)
