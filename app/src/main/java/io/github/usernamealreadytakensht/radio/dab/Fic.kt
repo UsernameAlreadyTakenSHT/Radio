@@ -1,5 +1,7 @@
 package io.github.usernamealreadytakensht.radio.dab
 
+import io.github.usernamealreadytakensht.radio.ebuLatinChar
+
 /**
  * Fast Information Channel: in transmission mode I, three OFDM symbols per frame carry 4 blocks
  * of 2304 coded bits, each decoding to 3 FIBs of 32 bytes (30 bytes of FIGs and a CRC).
@@ -169,13 +171,6 @@ class FicDecoder {
             232 to 256, 280 to 256, 160 to 320, 208 to 320, 280 to 320, 192 to 384, 280 to 384, 416 to 384,
         )
 
-        /** EBU Latin (ETSI TS 101 756 table 1): ASCII, plus the accented letters of 0x80–0xFF. */
-        private const val EBU_80 =
-            "áàéèíìóòúùÑÇŞß¡Ĳâäêëîïôöûüñçşğıĳ" +
-            "ªα©‰Ğěňőπ€£$←↑→↓º¹²³±İńűµ¿÷°¼½¾§" +
-            "ÁÀÉÈÍÌÓÒÚÙŘČŠŽÐĿÂÄÊËÎÏÔÖÛÜřčšžđŀ" +
-            "ÃÅÆŒŷÝÕØÞŊŔĆŚŹŦðãåæœŵýõøþŋŕćśźŧ "
-
         fun decodeLabel(b: ByteArray, at: Int, charset: Int): String {
             val raw = b.copyOfRange(at, at + 16)
             val text = when (charset) {
@@ -184,13 +179,7 @@ class FicDecoder {
                 else -> buildString {
                     for (x in raw) {
                         val c = x.toInt() and 0xFF
-                        append(
-                            when (c) {
-                                in 0x20..0x7E -> c.toChar()
-                                in 0x80..0xFF -> EBU_80[c - 0x80]
-                                else -> ' '
-                            },
-                        )
+                        append(ebuLatinChar(c))
                     }
                 }
             }

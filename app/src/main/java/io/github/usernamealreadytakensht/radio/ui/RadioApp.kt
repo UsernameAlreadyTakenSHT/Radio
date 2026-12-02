@@ -83,6 +83,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -196,8 +197,13 @@ private fun NowPlayingBar(vm: RadioViewModel) {
     val playingDab = dab.playing
     val connecting = (mode != null && sdr.connecting) || (playingDab != null && dab.connecting)
     val (title, subtitle) = when {
-        mode != null -> formatFrequency(mode, sdr.frequency(mode)) to
-            (mode.name + (if (sdr.stereo) " · stereo" else "") + (if (connecting) " · connecting…" else ""))
+        mode != null -> {
+            // With RDS: the station's name and text, the frequency moving to the second line.
+            val rds = sdr.rdsInfo.takeIf { mode == SdrMode.FM }
+            val frequency = formatFrequency(mode, sdr.frequency(mode))
+            val state = mode.name + (if (sdr.stereo) " · stereo" else "") + (if (connecting) " · connecting…" else "")
+            (rds?.name ?: frequency) to (rds?.text ?: if (rds?.name != null) "$frequency · $state" else state)
+        }
         playingDab != null -> playingDab.label to ("DAB+ · ${playingDab.ensemble}" + (if (connecting) " · connecting…" else ""))
         web != null -> web!!.let { np -> (np.station ?: "Webradio") to (np.error ?: np.title ?: "Webradio") }
         else -> null to null
@@ -416,7 +422,9 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
     // The buttons and the seek follow the frequency: on shortwave they stay on shortwave.
     val (min, max, step) =
         if (mode == SdrMode.AM && freq !in bandMin..bandMax) Triple(SW_MIN, SW_MAX, SW_STEP) else Triple(bandMin, bandMax, bandStep)
-    val here = Favorite.Tuned(mode, freq, formatFrequency(mode, freq))
+    val rds = s.rdsInfo.takeIf { active && mode == SdrMode.FM }
+    // A favourite takes the station's name when RDS gives one.
+    val here = Favorite.Tuned(mode, freq, rds?.name ?: formatFrequency(mode, freq))
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
@@ -439,6 +447,8 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                         Text(formatFrequency(mode, freq), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Medium)
                         Star(favorites.any { it.key == here.key }) { vm.toggleFavorite(here) }
                     }
+                    rds?.name?.let { Text(it, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold) }
+                    rds?.text?.let { Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
                     SdrStatus(s, mode, active)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(
@@ -653,6 +663,9 @@ private fun SettingsTab(vm: RadioViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         SourceCard(s, vm)
+        SectionCard("FM") {
+            SwitchRow("RDS", "Station name and text, when the station sends them", s.rds, vm::setRds)
+        }
         SectionCard("Shortwave") {
             SwitchRow("Direct sampling", "V3 key only; not needed on V4/V4L", s.directSampling, vm::setDirectSampling)
         }

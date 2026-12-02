@@ -9,6 +9,7 @@ import io.github.usernamealreadytakensht.radio.dsp.AUDIO_RATE
 import io.github.usernamealreadytakensht.radio.dsp.AmChain
 import io.github.usernamealreadytakensht.radio.dsp.FmChain
 import io.github.usernamealreadytakensht.radio.dsp.IQ_RATE
+import io.github.usernamealreadytakensht.radio.dsp.RdsInfo
 import io.github.usernamealreadytakensht.radio.dsp.convertShiftQuarter
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -25,7 +26,7 @@ data class Gain(val tenthsDb: Int?)
 class SdrReceiver(private val listener: Listener) {
     interface Listener {
         fun onConnected(tuner: String)
-        fun onSignal(db: Float, stereo: Boolean)
+        fun onSignal(db: Float, stereo: Boolean, rds: RdsInfo?)
         fun onStopped(error: String?)
     }
 
@@ -36,6 +37,7 @@ class SdrReceiver(private val listener: Listener) {
         val directSampling: Boolean,
         val amBandwidthHz: Double,
         val biasTee: Boolean,
+        @Volatile var rds: Boolean,
         frequencyHz: Long,
         gain: Gain,
     ) {
@@ -57,9 +59,10 @@ class SdrReceiver(private val listener: Listener) {
         directSampling: Boolean,
         amBandwidthHz: Double,
         biasTee: Boolean,
+        rds: Boolean,
     ) {
         stop()
-        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, frequencyHz, gain)
+        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain)
         session = s
         Thread({ run(s) }, "sdr-$mode").apply {
             priority = Thread.MAX_PRIORITY
@@ -73,6 +76,11 @@ class SdrReceiver(private val listener: Listener) {
 
     fun setGain(gain: Gain) {
         session?.pendingGain?.set(gain)
+    }
+
+    /** Turns the reading of the station name and text on or off (FM). */
+    fun setRds(on: Boolean) {
+        session?.rds = on
     }
 
     fun setBiasTee(on: Boolean) {
@@ -104,7 +112,8 @@ class SdrReceiver(private val listener: Listener) {
                 notify(s) { listener.onConnected(c.tunerName) }
 
                 val audio = newAudioTrack().also { track = it; it.play() }
-                val chain = if (s.mode == SdrMode.FM) FmChain(deEmphasis = Region.fmDeEmphasis) else AmChain(s.amBandwidthHz)
+                val fm = if (s.mode == SdrMode.FM) FmChain(deEmphasis = Region.fmDeEmphasis) else null
+                val chain = fm ?: AmChain(s.amBandwidthHz)
                 val raw = ByteArray(BLOCK * 2)
                 val i = FloatArray(BLOCK)
                 val q = FloatArray(BLOCK)
@@ -119,7 +128,9 @@ class SdrReceiver(private val listener: Listener) {
                         // What waits in the buffers is the old frequency: the level shown and
                         // the seek would lag behind.
                         c.discardBuffered(0)
+                        fm?.resetRds()
                     }
+                    fm?.rdsEnabled = s.rds
                     s.pendingGain.getAndSet(null)?.let { g ->
                         c.setManualGain(g.tenthsDb != null)
                         g.tenthsDb?.let(c::setGain)
@@ -134,7 +145,7 @@ class SdrReceiver(private val listener: Listener) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastReport >= 300) {
                         lastReport = now
-                        notify(s) { listener.onSignal(chain.signalDb, chain.stereo) }
+                        notify(s) { listener.onSignal(chain.signalDb, chain.stereo, chain.rds) }
                     }
                 }
             }

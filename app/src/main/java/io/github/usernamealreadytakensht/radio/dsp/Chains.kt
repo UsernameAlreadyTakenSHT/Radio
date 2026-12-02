@@ -21,6 +21,9 @@ interface DemodChain {
 
     /** True while a stereo pilot is received (FM). */
     val stereo: Boolean get() = false
+
+    /** Station name and text (FM with RDS on), null otherwise. */
+    val rds: RdsInfo? get() = null
 }
 
 private class ComplexDecimator(taps: FloatArray, factor: Int) {
@@ -67,7 +70,7 @@ class PilotPll(private val sampleRate: Double) {
 /**
  * Wideband FM: 1152 kHz → channel filter → 288 kHz → discriminator → multiplex. Mono (L+R) and,
  * when the pilot is there, the 38 kHz L−R subcarrier are filtered to 15 kHz, brought to 48 kHz
- * and de-emphasized. RDS would be decoded from the same multiplex, around 57 kHz.
+ * and de-emphasized. RDS is decoded from the same multiplex, around 57 kHz.
  */
 class FmChain(private val allowStereo: Boolean = true, deEmphasis: Double = 50e-6) : DemodChain {
     private val channel = ComplexDecimator(lowpassTaps(72, 140e3, IQ_RATE.toDouble()), 4)
@@ -83,6 +86,19 @@ class FmChain(private val allowStereo: Boolean = true, deEmphasis: Double = 50e-
     private var m = FloatArray(0)
     private var d = FloatArray(0)
     private var blend = 0f
+    private val rdsDecoder = RdsDecoder()
+    private val rdsDemodulator = RdsDemodulator(288e3, rdsDecoder::pushBit)
+
+    /** Off: the 57 kHz subcarrier is left alone, which saves some processing. */
+    @Volatile var rdsEnabled = true
+
+    override val rds get() = if (rdsEnabled) rdsDecoder.info else null
+
+    /** After retuning: forget the station. */
+    fun resetRds() {
+        rdsDemodulator.reset()
+        rdsDecoder.reset()
+    }
 
     override var signalDb = -100f
         private set
@@ -99,6 +115,7 @@ class FmChain(private val allowStereo: Boolean = true, deEmphasis: Double = 50e-
             d = FloatArray(n1)
         }
         demod.process(channel.i, channel.q, n1, mpx)
+        if (rdsEnabled) rdsDemodulator.process(mpx, n1)
         for (n in 0 until n1) sub[n] = (mpx[n] * 2 * pll.step(mpx[n])).toFloat()
         val n2 = mono.process(mpx, n1, m)
         diff.process(sub, n1, d)

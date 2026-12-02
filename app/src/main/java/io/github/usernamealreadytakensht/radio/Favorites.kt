@@ -57,6 +57,7 @@ class Storage(context: Context) {
             amBandwidth = prefs.getString("amBandwidth", null)
                 ?.let { name -> AmBandwidth.entries.firstOrNull { it.name == name } } ?: d.amBandwidth,
             biasTee = prefs.getBoolean("biasTee", d.biasTee),
+            rds = prefs.getBoolean("rds", d.rds),
             region = prefs.getString("region", null)
                 ?.let { name -> RegionChoice.entries.firstOrNull { it.name == name } } ?: d.region,
         )
@@ -68,7 +69,7 @@ class Storage(context: Context) {
             .putLong("fmHz", s.fmHz).putLong("amHz", s.amHz)
             .putBoolean("autoGain", s.autoGain).putFloat("gainDb", s.gainDb)
             .putBoolean("directSampling", s.directSampling).putString("amBandwidth", s.amBandwidth.name)
-            .putBoolean("biasTee", s.biasTee).putString("region", s.region.name)
+            .putBoolean("biasTee", s.biasTee).putString("region", s.region.name).putBoolean("rds", s.rds)
             .apply()
     }
 

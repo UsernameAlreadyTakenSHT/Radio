@@ -11,6 +11,7 @@ import io.github.usernamealreadytakensht.radio.dab.DabStation
 import io.github.usernamealreadytakensht.radio.dab.DabStatus
 import io.github.usernamealreadytakensht.radio.dab.DAB_CHANNELS
 import io.github.usernamealreadytakensht.radio.dab.dabChannel
+import io.github.usernamealreadytakensht.radio.dsp.RdsInfo
 import io.github.usernamealreadytakensht.radio.sdr.Gain
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
@@ -62,6 +63,10 @@ data class SdrState(
     /** 4.5 V on the antenna socket, for active antennas only. */
     val biasTee: Boolean = false,
     val region: RegionChoice = RegionChoice.AUTO,
+    /** Read the station name and text in FM. */
+    val rds: Boolean = true,
+    /** What RDS says about the FM station being received. */
+    val rdsInfo: RdsInfo? = null,
     /** Mode being received; null when stopped. */
     val activeMode: SdrMode? = null,
     val connecting: Boolean = false,
@@ -238,7 +243,8 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         val s = _sdr.value
         val d = _dab.value
         val text = when {
-            s.activeMode != null -> "${s.activeMode.name} ${formatFrequency(s.activeMode, s.frequency(s.activeMode))}"
+            s.activeMode != null -> "${s.activeMode.name} ${formatFrequency(s.activeMode, s.frequency(s.activeMode))}" +
+                (s.rdsInfo?.name?.let { " · $it" } ?: "")
             d.scanning -> "DAB+: scanning for stations"
             d.playing != null -> "DAB+ ${d.playing.label}"
             else -> null
@@ -257,9 +263,14 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     private val receiver = SdrReceiver(object : SdrReceiver.Listener {
         override fun onConnected(tuner: String) = _sdr.update { it.copy(connecting = false, tuner = tuner) }
-        override fun onSignal(db: Float, stereo: Boolean) = _sdr.update { it.copy(signalDb = db, stereo = stereo) }
+        override fun onSignal(db: Float, stereo: Boolean, rds: RdsInfo?) {
+            val before = _sdr.value.rdsInfo?.name
+            _sdr.update { it.copy(signalDb = db, stereo = stereo, rdsInfo = rds) }
+            if (rds?.name != before) updateNotification()
+        }
+
         override fun onStopped(error: String?) {
-            _sdr.update { it.copy(activeMode = null, connecting = false, signalDb = null, error = error) }
+            _sdr.update { it.copy(activeMode = null, connecting = false, signalDb = null, rdsInfo = null, error = error) }
             updateNotification()
         }
     })
@@ -291,6 +302,12 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         restartIfActive(SdrMode.AM)
     }
 
+    fun setRds(on: Boolean) {
+        _sdr.update { it.copy(rds = on, rdsInfo = null) }
+        saveSettings()
+        receiver.setRds(on)
+    }
+
     fun setBiasTee(on: Boolean) {
         _sdr.update { it.copy(biasTee = on) }
         saveSettings()
@@ -320,9 +337,9 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         webPlayer.stop()
         stopDab()
         val s = _sdr.updateAndGet {
-            it.copy(activeMode = mode, connecting = true, tuner = null, signalDb = null, stereo = false, error = null)
+            it.copy(activeMode = mode, connecting = true, tuner = null, signalDb = null, stereo = false, rdsInfo = null, error = null)
         }
-        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee)
+        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee, s.rds)
         updateNotification()
     }
 
@@ -334,7 +351,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     fun stopSdr() {
         seekJob?.cancel()
         receiver.stop()
-        _sdr.update { it.copy(activeMode = null, connecting = false, seeking = false, signalDb = null, stereo = false) }
+        _sdr.update { it.copy(activeMode = null, connecting = false, seeking = false, signalDb = null, stereo = false, rdsInfo = null) }
         updateNotification()
     }
 
@@ -345,7 +362,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setFrequency(mode: SdrMode, hz: Long) {
-        val s = _sdr.updateAndGet { if (mode == SdrMode.FM) it.copy(fmHz = hz) else it.copy(amHz = hz) }
+        val s = _sdr.updateAndGet { if (mode == SdrMode.FM) it.copy(fmHz = hz, rdsInfo = null) else it.copy(amHz = hz) }
         saveSettings()
         if (s.activeMode == mode) {
             receiver.tune(hz)
