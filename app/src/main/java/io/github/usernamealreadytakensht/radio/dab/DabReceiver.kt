@@ -110,6 +110,9 @@ class DabReceiver(private val listener: Listener) {
                         if (t.channel != channel) {
                             channel = t.channel
                             c.setFrequency(t.channel.frequencyKhz * 1000L)
+                            // Otherwise the previous channel's ensemble, still in the buffers,
+                            // would be decoded under the new channel's name.
+                            c.discardBuffered(RETUNE_DISCARD)
                             pipeline.reset()
                             lastFibs = 0; lastGood = 0; lastAus = 0; lastBad = 0
                         }
@@ -175,5 +178,8 @@ class DabReceiver(private val listener: Listener) {
     private companion object {
         /** About 16 ms of I/Q. */
         const val BLOCK = 32_768
+
+        /** Bytes dropped after a retune: 150 ms, for what is in flight and the tuner settling. */
+        const val RETUNE_DISCARD = ModeI.SAMPLE_RATE * 2 * 150 / 1000
     }
 }

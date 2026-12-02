@@ -87,6 +87,27 @@ class RtlTcpClient(private val host: String, private val port: Int) : Closeable 
 
     fun readFully(buf: ByteArray) = input.readFully(buf)
 
+    /**
+     * Throws away what has been received but not read yet, then [extra] more bytes. After a
+     * retune these samples still come from the old frequency. An even count, so that I and Q
+     * stay paired.
+     */
+    fun discardBuffered(extra: Int) {
+        var skipped = 0
+        var waiting = input.available()
+        while (waiting > 0) {
+            skipped += input.skipBytes(waiting)
+            waiting = input.available()
+        }
+        var left = extra + (skipped + extra) % 2
+        val scratch = ByteArray(16_384)
+        while (left > 0) {
+            val n = minOf(left, scratch.size)
+            input.readFully(scratch, 0, n)
+            left -= n
+        }
+    }
+
     private fun command(code: Int, param: Int) {
         val bytes = ByteBuffer.allocate(5).put(code.toByte()).putInt(param).array()
         synchronized(this) {
