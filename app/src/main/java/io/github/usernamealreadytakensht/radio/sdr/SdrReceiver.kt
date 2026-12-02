@@ -42,6 +42,7 @@ class SdrReceiver(private val listener: Listener) {
         @Volatile var client: RtlTcpClient? = null
         val pendingFrequency = AtomicLong(frequencyHz)
         val pendingGain = AtomicReference<Gain?>(gain)
+        val pendingBiasTee = AtomicReference<Boolean?>(null)
     }
 
     @Volatile private var session: Session? = null
@@ -71,6 +72,10 @@ class SdrReceiver(private val listener: Listener) {
 
     fun setGain(gain: Gain) {
         session?.pendingGain?.set(gain)
+    }
+
+    fun setBiasTee(on: Boolean) {
+        session?.pendingBiasTee?.set(on)
     }
 
     fun stop() {
@@ -113,6 +118,7 @@ class SdrReceiver(private val listener: Listener) {
                         c.setManualGain(g.tenthsDb != null)
                         g.tenthsDb?.let(c::setGain)
                     }
+                    s.pendingBiasTee.getAndSet(null)?.let(c::setBiasTee)
 
                     c.readFully(raw)
                     phase = convertShiftQuarter(raw, BLOCK, i, q, phase)

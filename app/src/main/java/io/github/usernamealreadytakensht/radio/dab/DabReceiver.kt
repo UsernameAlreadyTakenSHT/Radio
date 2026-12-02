@@ -36,6 +36,7 @@ class DabReceiver(private val listener: Listener) {
         @Volatile var client: RtlTcpClient? = null
         val pendingTarget = AtomicReference<Target?>(target)
         val pendingGain = AtomicReference<Gain?>(gain)
+        val pendingBiasTee = AtomicReference<Boolean?>(null)
     }
 
     @Volatile private var session: Session? = null
@@ -59,6 +60,10 @@ class DabReceiver(private val listener: Listener) {
 
     fun setGain(gain: Gain) {
         session?.pendingGain?.set(gain)
+    }
+
+    fun setBiasTee(on: Boolean) {
+        session?.pendingBiasTee?.set(on)
     }
 
     fun stop() {
@@ -119,6 +124,7 @@ class DabReceiver(private val listener: Listener) {
                         c.setManualGain(g.tenthsDb != null)
                         g.tenthsDb?.let(c::setGain)
                     }
+                    s.pendingBiasTee.getAndSet(null)?.let(c::setBiasTee)
 
                     c.readFully(raw)
                     for (n in 0 until BLOCK) {

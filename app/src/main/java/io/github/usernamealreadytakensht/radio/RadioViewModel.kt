@@ -276,7 +276,9 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setBiasTee(on: Boolean) {
         _sdr.update { it.copy(biasTee = on) }
-        _sdr.value.activeMode?.let { restartIfActive(it) }
+        // Applied by whichever receiver runs, without reconnecting.
+        receiver.setBiasTee(on)
+        dab.setBiasTee(on)
     }
 
     private fun restartIfActive(mode: SdrMode) {
