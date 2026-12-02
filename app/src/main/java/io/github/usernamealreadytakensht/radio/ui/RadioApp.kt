@@ -162,7 +162,7 @@ fun RadioApp() {
         }
     }
 
-    // The driver app opens the USB key and serves it as rtl_tcp, for every source.
+    // The "Driver app" source: that app opens the USB key and serves it as rtl_tcp.
     val driver = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         vm.onDriverResult(if (result.resultCode == Activity.RESULT_OK) null else RtlSdrDriver.errorMessage(result.data))
     }
@@ -689,16 +689,22 @@ private fun ShortwaveEntry(onTune: (Long) -> Unit) {
 private fun SourceCard(s: SdrState, vm: RadioController) {
     SectionCard("Source") {
         ChoiceGroup(
-            listOf(SdrSource.LOCAL, SdrSource.NETWORK),
+            SdrSource.entries,
             s.source,
-            { if (it == SdrSource.LOCAL) "USB key" else "Network" },
+            {
+                when (it) {
+                    SdrSource.LOCAL -> "USB key"
+                    SdrSource.DRIVER -> "Driver app"
+                    SdrSource.NETWORK -> "Network"
+                }
+            },
             vm::setSource,
         )
         Text(
-            if (s.source == SdrSource.LOCAL) {
-                "Key plugged into this phone, through the \"RTL-SDR driver\" app."
-            } else {
-                "rtl_tcp server on a PC or a Raspberry Pi."
+            when (s.source) {
+                SdrSource.LOCAL -> "Key plugged into this phone, driven by the app itself."
+                SdrSource.DRIVER -> "Key plugged into this phone, through the \"RTL-SDR driver\" app: to try if \"USB key\" fails."
+                SdrSource.NETWORK -> "rtl_tcp server on a PC or a Raspberry Pi."
             },
             style = MaterialTheme.typography.bodySmall,
         )

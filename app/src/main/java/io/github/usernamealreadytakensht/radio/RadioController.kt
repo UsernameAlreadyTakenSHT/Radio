@@ -16,6 +16,8 @@ import io.github.usernamealreadytakensht.radio.sdr.Gain
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import io.github.usernamealreadytakensht.radio.sdr.SdrReceiver
+import io.github.usernamealreadytakensht.radio.sdr.UsbKey
+import io.github.usernamealreadytakensht.radio.sdr.UsbKeyException
 import io.github.usernamealreadytakensht.radio.ui.formatFrequency
 import io.github.usernamealreadytakensht.radio.web.RadioBrowser
 import io.github.usernamealreadytakensht.radio.web.Country
@@ -100,7 +102,8 @@ data class WebState(
         ).count { it }
 }
 
-enum class SdrSource { LOCAL, NETWORK }
+/** [LOCAL]: the key on this phone, driven by the app; [DRIVER]: through the "RTL-SDR driver" app; [NETWORK]: an rtl_tcp server. */
+enum class SdrSource { LOCAL, DRIVER, NETWORK }
 
 /** An FM station found by a scan of the band; [name] from RDS when it sends one. */
 data class FmStation(val hz: Long, val name: String?)
@@ -501,11 +504,41 @@ class RadioController private constructor(private val app: Application) {
     val driverRequest = _driverRequest.asStateFlow()
     private var pendingStart: ((String, Int) -> Unit)? = null
     private var pendingFail: ((String) -> Unit)? = null
+    private var keyJob: Job? = null
+    private var keyRelease: Job? = null
 
-    /** Gets an rtl_tcp server (starting the driver app for the local key), then runs [start]. */
+    /**
+     * Lets go of the key on this phone a moment after the last receiver stopped: the tuner
+     * goes to sleep, and other apps can have the key. Not at once: FM to DAB+ keeps it.
+     */
+    private fun releaseKeyLater() {
+        keyRelease?.cancel()
+        keyRelease = scope.launch {
+            delay(KEY_RELEASE_MS)
+            if (!receiver.running && !dab.running && keyJob?.isActive != true) withContext(Dispatchers.IO) { UsbKey.close() }
+        }
+    }
+
+    /** Gets an rtl_tcp server (opening the key on this phone, or starting the driver app), then runs [start]. */
     private fun withServer(start: (host: String, port: Int) -> Unit, fail: (String) -> Unit) {
         val s = _sdr.value
-        if (s.source == SdrSource.NETWORK) {
+        keyRelease?.cancel()
+        keyJob?.cancel()
+        if (s.source == SdrSource.LOCAL) {
+            // The key serves one client: the receivers let go of it first.
+            receiver.stop()
+            dab.stop()
+            keyJob = scope.launch {
+                try {
+                    val port = UsbKey.open(app)
+                    start(UsbKey.HOST, port)
+                } catch (e: UsbKeyException) {
+                    stopSdr()
+                    stopDab()
+                    fail(e.message ?: "Could not open the key")
+                }
+            }
+        } else if (s.source == SdrSource.NETWORK) {
             val port = s.port.toIntOrNull()
             if (s.host.isEmpty() || port == null || port !in 1..65535) {
                 fail("Invalid rtl_tcp server address or port")
@@ -672,6 +705,7 @@ class RadioController private constructor(private val app: Application) {
         seekJob?.cancel()
         fmScanJob?.cancel()
         receiver.stop()
+        releaseKeyLater()
         _sdr.update { it.copy(activeMode = null, connecting = false, seeking = false, signalDb = null, stereo = false, rdsInfo = null) }
         updateNotification()
     }
@@ -987,6 +1021,7 @@ class RadioController private constructor(private val app: Application) {
     fun stopDab() {
         scanJob?.cancel()
         dab.stop()
+        releaseKeyLater()
         _dab.update { it.copy(playing = null, connecting = false, status = null).scanEnded() }
         updateNotification()
     }
@@ -999,6 +1034,8 @@ class RadioController private constructor(private val app: Application) {
     }
 
     companion object {
+        /** How long the key on this phone stays open after the last receiver stopped. */
+        const val KEY_RELEASE_MS = 3_000L
         @Volatile private var instance: RadioController? = null
 
         /** The process's controller, created on first use (on the main thread). */

@@ -28,8 +28,9 @@ For every source: favourites, sleep timer, listening with the screen off or the 
 
 ## RTL-SDR key
 
-1. **On the phone**: the "RTL-SDR driver" app (`marto.rtl_tcp_andro`) opens the key and serves `rtl_tcp` on `127.0.0.1:14423`. Its support for the V4L's R828D tuner is not verified.
-2. **On a PC** on the network, with the RTL-SDR Blog drivers: `rtl_tcp -a 0.0.0.0 -p 1234`, then the PC's address in Settings, "Source" card.
+1. **On the phone, "USB key"**: the app drives the key itself, with the RTL-SDR Blog version of librtlsdr built into it (V3, V4 and V4L, and the other RTL2832U keys). Plug the key in, with a USB OTG adapter if needed; Android asks once whether Radio may use it. Not tried on a real key yet.
+2. **On the phone, "Driver app"**: the "RTL-SDR driver" app (`marto.rtl_tcp_andro`) opens the key and serves `rtl_tcp` on `127.0.0.1:14423`; to try if "USB key" fails.
+3. **On a PC** on the network, with the RTL-SDR Blog drivers: `rtl_tcp -a 0.0.0.0 -p 1234`, then the PC's address in Settings, "Source" card.
 
 ## Trying it without a key (emulator)
 
@@ -63,6 +64,7 @@ gradlew assembleDebug testDebugUnitTest
 - **Logo icon**: broadcast tower from [Tabler Icons](https://github.com/tabler/tabler-icons) (`building-broadcast-tower-filled`), MIT License.
 - **Webradio directory**: [radio-browser.info](https://www.radio-browser.info), a free community database.
 - **MPEG Layer II decoder** (`dab/Mp2.kt`): Kotlin port, altered, of [kjmp2](https://keyj.emphy.de/kjmp2/) by Martin J. Fiedler, zlib license.
+- **Key driver** (`app/src/main/cpp`): [librtlsdr of RTL-SDR Blog](https://github.com/rtlsdrblog/rtl-sdr-blog) and [libusb](https://github.com/libusb/libusb), built from their sources; versions and the one patch in [`app/src/main/cpp/README.md`](app/src/main/cpp/README.md).
 
 ### Open-source licenses
 
@@ -71,6 +73,8 @@ gradlew assembleDebug testDebugUnitTest
 | [AndroidX / Jetpack Compose](https://developer.android.com/jetpack) (Material 3, Lifecycle) | The Android Open Source Project | Apache-2.0 |
 | [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer, HLS, session) | The Android Open Source Project | Apache-2.0 |
 | [Kotlin & kotlinx](https://github.com/JetBrains/kotlin) (coroutines) | JetBrains s.r.o. and Kotlin contributors | Apache-2.0 |
+| [librtlsdr (RTL-SDR Blog)](https://github.com/rtlsdrblog/rtl-sdr-blog) | Steve Markgraf, Dimitri Stolnikov, Osmocom and RTL-SDR Blog contributors | GPL-2.0-or-later |
+| [libusb](https://github.com/libusb/libusb) | The libusb contributors | LGPL-2.1-or-later |
 
 Copyright (C) 2026 UsernameAlreadyTakenSHT
 

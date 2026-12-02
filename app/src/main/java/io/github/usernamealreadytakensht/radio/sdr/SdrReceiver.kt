@@ -56,6 +56,8 @@ class SdrReceiver(private val listener: Listener) {
 
     @Volatile private var session: Session? = null
 
+    val running get() = session != null
+
     fun start(
         host: String,
         port: Int,

@@ -21,15 +21,15 @@ class RtlTcpException(message: String) : IOException(message)
 /** What to show when a receiver stops on [e]: the rtl_tcp failures in plain words. */
 fun describeReceiverError(e: Exception): String = when (e) {
     is RtlTcpException -> e.message!!
-    is EOFException -> "The rtl_tcp server closed the connection"
+    is EOFException -> "The key stopped sending: unplugged, or its rtl_tcp server closed the connection"
     is SocketTimeoutException -> "No data from the key for 5 s"
     is SocketException -> "Lost the connection to rtl_tcp"
     else -> e.message ?: e.javaClass.simpleName
 }
 
 /**
- * Client for the rtl_tcp protocol, served by rtl_tcp on a PC or by the Android "RTL-SDR driver"
- * app. On connection the server sends 12 bytes ("RTL0", tuner type, gain count, big-endian),
+ * Client for the rtl_tcp protocol, served by rtl_tcp on a PC, by the app's own driver of the
+ * key ([UsbKey]) or by the Android "RTL-SDR driver" app. On connection the server sends 12 bytes ("RTL0", tuner type, gain count, big-endian),
  * then an endless stream of unsigned 8-bit I/Q pairs. Commands are 5 bytes: a code and a
  * big-endian 32-bit parameter.
  */
@@ -69,13 +69,16 @@ class RtlTcpClient(private val host: String, private val port: Int) : Closeable 
         tunerType = ByteBuffer.wrap(header, 4, 4).int
     }
 
-    /** The phone's own driver app listens on the loopback address; a PC is anything else. */
+    /** The key on this phone is served on the loopback address; a PC is anything else. */
     private val local get() = host == "127.0.0.1" || host == "localhost"
 
     private fun connectFailure(e: IOException, timeoutMs: Int): String {
         val where = "$host:$port"
-        val hint = if (local) "start the \"RTL-SDR driver\" app with the key plugged in"
-        else "check the address, and that rtl_tcp runs on that machine"
+        val hint = when {
+            local && port == RtlSdrDriver.PORT -> "start the \"RTL-SDR driver\" app with the key plugged in"
+            local -> "unplug the key and plug it in again"
+            else -> "check the address, and that rtl_tcp runs on that machine"
+        }
         return when (e) {
             is SocketTimeoutException -> "No answer from $where in ${timeoutMs / 1000} s: $hint"
             is ConnectException -> "$where refused the connection: $hint"

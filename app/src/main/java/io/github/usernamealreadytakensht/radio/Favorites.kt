@@ -49,7 +49,8 @@ class Storage(context: Context) {
     fun loadSdr(): SdrState {
         val d = SdrState()
         return d.copy(
-            source = if (prefs.getBoolean("network", false)) SdrSource.NETWORK else SdrSource.LOCAL,
+            source = prefs.getString("source", null)?.let { name -> SdrSource.entries.firstOrNull { it.name == name } }
+                ?: if (prefs.getBoolean("network", false)) SdrSource.NETWORK else SdrSource.LOCAL,
             host = prefs.getString("host", null) ?: d.host,
             port = prefs.getString("port", null) ?: d.port,
             fmHz = prefs.getLong("fmHz", d.fmHz),
@@ -69,7 +70,7 @@ class Storage(context: Context) {
 
     fun saveSdr(s: SdrState) {
         prefs.edit()
-            .putBoolean("network", s.source == SdrSource.NETWORK).putString("host", s.host).putString("port", s.port)
+            .putString("source", s.source.name).putString("host", s.host).putString("port", s.port)
             .putLong("fmHz", s.fmHz).putLong("amHz", s.amHz)
             .putBoolean("autoGain", s.autoGain).putFloat("gainDb", s.gainDb)
             .putBoolean("directSampling", s.directSampling).putString("amBandwidth", s.amBandwidth.name)

@@ -24,10 +24,17 @@ android {
         version = release(37) { minorApiLevel = 1 }
     }
 
+    // The key's driver (src/main/cpp): libusb and librtlsdr, built here from their sources.
+    ndkVersion = "28.2.13676358"
+
     defaultConfig {
         applicationId = "io.github.usernamealreadytakensht.radio"
         minSdk = 24
         targetSdk = 37
+        ndk {
+            // Phones, and x86_64 for the emulator.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
         versionCode = 5
         versionName = "0.1.4"
     }
@@ -57,6 +64,13 @@ android {
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     compileOptions {

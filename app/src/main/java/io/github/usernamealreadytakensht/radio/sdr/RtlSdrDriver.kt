@@ -8,8 +8,8 @@ import io.github.usernamealreadytakensht.radio.dsp.IQ_RATE
  * The "RTL-SDR driver" app (package marto.rtl_tcp_andro) opens the USB key and serves it as
  * rtl_tcp on localhost. Starting it is an activity result: RESULT_OK once the server listens.
  *
- * Whether it handles the R828S tuner of the V4L depends on the librtlsdr it ships; failing
- * that, run rtl_tcp from the RTL-SDR Blog drivers on a PC and use the network source.
+ * The other way to a key on this phone, beside the app's own driver ([UsbKey]). Which tuners
+ * it handles depends on the librtlsdr it ships.
  */
 object RtlSdrDriver {
     const val PACKAGE = "marto.rtl_tcp_andro"
