@@ -67,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -96,6 +97,7 @@ import io.github.usernamealreadytakensht.radio.SdrState
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
 private data class Dest(val label: String, val icon: ImageVector)
@@ -230,11 +232,19 @@ private fun NowPlayingBar(vm: RadioViewModel) {
 @Composable
 private fun SleepTimerButton(sleepAt: Long?, onSet: (Int?) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    // The remaining time is redrawn as it runs down, whatever plays.
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(sleepAt) {
+        while (sleepAt != null) {
+            now = SystemClock.elapsedRealtime()
+            delay(10_000)
+        }
+    }
     Box {
         if (sleepAt == null) {
             IconButton(onClick = { open = true }) { Icon(RadioIcons.Bedtime, contentDescription = "Sleep timer") }
         } else {
-            val minutes = ((sleepAt - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1)
+            val minutes = ((sleepAt - now) / 60_000 + 1).coerceAtLeast(1)
             AssistChip(
                 onClick = { open = true },
                 label = { Text("$minutes min") },
