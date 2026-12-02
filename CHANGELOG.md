@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.1.1 — 2026-12-02
+
+Second test version. Nothing added since 0.1.0 has been tried on a real signal either, and FM, AM and DAB still wait for their first real RTL-SDR key: expect bugs, and please report what you run into.
 
 ### Added
 - **FM**: RDS station name and text (can be turned off in Settings), and a scan of the band that lists the stations found with their names.
