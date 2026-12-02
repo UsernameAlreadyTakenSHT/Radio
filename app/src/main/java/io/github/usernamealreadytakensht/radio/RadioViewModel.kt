@@ -338,7 +338,8 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Steps [direction] (±1) through the band until the channel power stands out from the
-     * quietest level met on the way.
+     * quietest level met on the way, then on while it rises: the first step that stands out
+     * is often the edge of the station, not its frequency.
      */
     fun seek(mode: SdrMode, direction: Int, min: Long, max: Long, step: Long) {
         if (_sdr.value.activeMode != mode) return
@@ -347,15 +348,33 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             _sdr.update { it.copy(seeking = true) }
             var floor = Float.MAX_VALUE
             var f = _sdr.value.frequency(mode)
+            fun next(from: Long): Long {
+                val n = from + direction * step
+                return if (n > max) min else if (n < min) max else n
+            }
+            suspend fun levelAt(hz: Long): Float? {
+                setFrequency(mode, hz)
+                delay(SEEK_SETTLE_MS)
+                return _sdr.value.signalDb
+            }
             try {
                 repeat(((max - min) / step).toInt()) {
-                    f += direction * step
-                    if (f > max) f = min
-                    if (f < min) f = max
-                    setFrequency(mode, f)
-                    delay(SEEK_SETTLE_MS)
-                    val level = _sdr.value.signalDb ?: return@launch
-                    if (it >= 2 && level > floor + SEEK_MARGIN_DB) return@launch
+                    f = next(f)
+                    val level = levelAt(f) ?: return@launch
+                    if (it >= 2 && level > floor + SEEK_MARGIN_DB) {
+                        var best = f
+                        var bestLevel = level
+                        var probe = f
+                        for (k in 0 until SEEK_PEAK_STEPS) {
+                            probe = next(probe)
+                            val l = levelAt(probe) ?: return@launch
+                            if (l <= bestLevel) break
+                            best = probe
+                            bestLevel = l
+                        }
+                        if (probe != best) setFrequency(mode, best)
+                        return@launch
+                    }
                     floor = minOf(floor, level)
                 }
             } finally {
@@ -497,5 +516,8 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val SEEK_SETTLE_MS = 400L
         const val SEEK_MARGIN_DB = 10f
+
+        /** Steps tried past the first that stands out, looking for the strongest. */
+        const val SEEK_PEAK_STEPS = 3
     }
 }

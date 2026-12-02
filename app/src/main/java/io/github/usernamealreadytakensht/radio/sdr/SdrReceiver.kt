@@ -114,7 +114,12 @@ class SdrReceiver(private val listener: Listener) {
                 while (s.active) {
                     val f = s.pendingFrequency.getAndSet(-1)
                     // Tuned fs/4 above the station, see convertShiftQuarter.
-                    if (f > 0) c.setFrequency(f + IQ_RATE / 4)
+                    if (f > 0) {
+                        c.setFrequency(f + IQ_RATE / 4)
+                        // What waits in the buffers is the old frequency: the level shown and
+                        // the seek would lag behind.
+                        c.discardBuffered(0)
+                    }
                     s.pendingGain.getAndSet(null)?.let { g ->
                         c.setManualGain(g.tenthsDb != null)
                         g.tenthsDb?.let(c::setGain)
