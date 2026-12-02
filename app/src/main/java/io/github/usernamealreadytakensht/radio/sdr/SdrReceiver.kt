@@ -1,0 +1,159 @@
+package io.github.usernamealreadytakensht.radio.sdr
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.SystemClock
+import io.github.usernamealreadytakensht.radio.dsp.AUDIO_RATE
+import io.github.usernamealreadytakensht.radio.dsp.AmChain
+import io.github.usernamealreadytakensht.radio.dsp.FmChain
+import io.github.usernamealreadytakensht.radio.dsp.IQ_RATE
+import io.github.usernamealreadytakensht.radio.dsp.convertShiftQuarter
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+
+enum class SdrMode { FM, AM }
+
+/** Gain in tenths of dB; null lets the tuner choose. */
+data class Gain(val tenthsDb: Int?)
+
+/**
+ * Reads I/Q from an rtl_tcp server on its own thread, demodulates and plays the audio.
+ * Frequency and gain changes are queued and applied by that thread, between two blocks.
+ */
+class SdrReceiver(private val listener: Listener) {
+    interface Listener {
+        fun onConnected(tuner: String)
+        fun onSignal(db: Float)
+        fun onStopped(error: String?)
+    }
+
+    private class Session(
+        val host: String,
+        val port: Int,
+        val mode: SdrMode,
+        val directSampling: Boolean,
+        frequencyHz: Long,
+        gain: Gain,
+    ) {
+        @Volatile var active = true
+        @Volatile var client: RtlTcpClient? = null
+        val pendingFrequency = AtomicLong(frequencyHz)
+        val pendingGain = AtomicReference<Gain?>(gain)
+    }
+
+    @Volatile private var session: Session? = null
+
+    fun start(host: String, port: Int, mode: SdrMode, frequencyHz: Long, gain: Gain, directSampling: Boolean) {
+        stop()
+        val s = Session(host, port, mode, directSampling, frequencyHz, gain)
+        session = s
+        Thread({ run(s) }, "sdr-$mode").apply {
+            priority = Thread.MAX_PRIORITY
+            start()
+        }
+    }
+
+    fun tune(frequencyHz: Long) {
+        session?.pendingFrequency?.set(frequencyHz)
+    }
+
+    fun setGain(gain: Gain) {
+        session?.pendingGain?.set(gain)
+    }
+
+    fun stop() {
+        val s = session ?: return
+        session = null
+        s.active = false
+        // Unblocks the read; done off the main thread, where Android forbids network calls.
+        s.client?.let { c -> Thread { runCatching { c.close() } }.start() }
+    }
+
+    private inline fun notify(s: Session, block: () -> Unit) {
+        if (session === s) block()
+    }
+
+    private fun run(s: Session) {
+        var error: String? = null
+        var track: AudioTrack? = null
+        try {
+            RtlTcpClient(s.host, s.port).use { c ->
+                s.client = c
+                c.connect()
+                c.setSampleRate(IQ_RATE)
+                if (s.mode == SdrMode.AM && s.directSampling) c.setDirectSampling(2)
+                notify(s) { listener.onConnected(c.tunerName) }
+
+                val audio = newAudioTrack().also { track = it; it.play() }
+                val chain = if (s.mode == SdrMode.FM) FmChain() else AmChain()
+                val raw = ByteArray(BLOCK * 2)
+                val i = FloatArray(BLOCK)
+                val q = FloatArray(BLOCK)
+                val out = FloatArray(BLOCK)
+                var phase = 0
+                var lastReport = 0L
+                while (s.active) {
+                    val f = s.pendingFrequency.getAndSet(-1)
+                    // Tuned fs/4 above the station, see convertShiftQuarter.
+                    if (f > 0) c.setFrequency(f + IQ_RATE / 4)
+                    s.pendingGain.getAndSet(null)?.let { g ->
+                        c.setManualGain(g.tenthsDb != null)
+                        g.tenthsDb?.let(c::setGain)
+                    }
+
+                    c.readFully(raw)
+                    phase = convertShiftQuarter(raw, BLOCK, i, q, phase)
+                    val n = chain.process(i, q, BLOCK, out)
+                    audio.write(out, 0, n, AudioTrack.WRITE_BLOCKING)
+
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastReport >= 300) {
+                        lastReport = now
+                        notify(s) { listener.onSignal(chain.signalDb) }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            if (s.active) error = e.message ?: e.javaClass.simpleName
+        } finally {
+            s.client = null
+            track?.run {
+                pause()
+                flush()
+                release()
+            }
+            notify(s) {
+                session = null
+                listener.onStopped(error)
+            }
+        }
+    }
+
+    private fun newAudioTrack(): AudioTrack {
+        val min = AudioTrack.getMinBufferSize(AUDIO_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                    .setSampleRate(AUDIO_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build(),
+            )
+            // About 250 ms: absorbs network jitter.
+            .setBufferSizeInBytes(maxOf(min * 4, AUDIO_RATE))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    }
+
+    private companion object {
+        /** I/Q pairs per block: about 28 ms. */
+        const val BLOCK = 32_768
+    }
+}

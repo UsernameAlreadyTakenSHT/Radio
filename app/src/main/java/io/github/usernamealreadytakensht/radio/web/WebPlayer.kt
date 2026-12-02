@@ -1,0 +1,79 @@
+package io.github.usernamealreadytakensht.radio.web
+
+import android.content.ComponentName
+import android.content.Context
+import androidx.core.net.toUri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** What the webradio plays; [title] is the stream's ICY title (current song), when it sends one. */
+data class NowPlaying(val station: String, val title: String? = null, val error: String? = null)
+
+/** Drives the player of [PlaybackService] through a MediaController. */
+class WebPlayer(private val context: Context) {
+    private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
+    val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying.asStateFlow()
+
+    private val future = MediaController.Builder(
+        context,
+        SessionToken(context, ComponentName(context, PlaybackService::class.java)),
+    ).buildAsync()
+
+    init {
+        withController { c ->
+            c.addListener(object : Player.Listener {
+                override fun onMediaMetadataChanged(m: MediaMetadata) {
+                    val title = m.title?.toString()?.takeIf { it.isNotBlank() }
+                    _nowPlaying.update { np -> np?.copy(title = title?.takeIf { it != np.station }) }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    _nowPlaying.update { it?.copy(error = "Flux illisible (${error.errorCodeName})") }
+                }
+            })
+        }
+    }
+
+    private fun withController(block: (MediaController) -> Unit) =
+        future.addListener({ block(future.get()) }, context.mainExecutor)
+
+    fun play(station: Station) {
+        _nowPlaying.value = NowPlaying(station.name)
+        withController { c ->
+            c.setMediaItem(
+                MediaItem.Builder()
+                    .setMediaId(station.uuid)
+                    .setUri(station.url)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setStation(station.name)
+                            .setArtist(station.name)
+                            .setArtworkUri(station.favicon?.toUri())
+                            .build(),
+                    )
+                    .build(),
+            )
+            c.prepare()
+            c.play()
+        }
+    }
+
+    fun stop() {
+        if (_nowPlaying.value == null) return
+        _nowPlaying.value = null
+        withController { c ->
+            c.stop()
+            c.clearMediaItems()
+        }
+    }
+
+    fun release() = MediaController.releaseFuture(future)
+}
