@@ -68,3 +68,5 @@ gradlew assembleDebug testDebugUnitTest
 | [AndroidX / Jetpack Compose](https://developer.android.com/jetpack) (Material 3, Lifecycle) | The Android Open Source Project | Apache-2.0 |
 | [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer, HLS, session) | The Android Open Source Project | Apache-2.0 |
 | [Kotlin & kotlinx](https://github.com/JetBrains/kotlin) (coroutines) | JetBrains s.r.o. and Kotlin contributors | Apache-2.0 |
+
+Project licensed under the [MIT License](LICENSE).
