@@ -19,7 +19,10 @@ data class DabStatus(
     /** The station's dynamic label: what is on air. */
     val text: String? = null,
     val ensemble: Ensemble? = null,
-)
+) {
+    /** "DAB" once the audio is known to be the classic kind, "DAB+" otherwise. */
+    val standard get() = if (audio?.startsWith("MP2") == true) "DAB" else "DAB+"
+}
 
 /**
  * Runs [DabPipeline] on an rtl_tcp stream, on its own thread, and plays the selected service.

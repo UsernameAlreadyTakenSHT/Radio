@@ -351,7 +351,7 @@ class RadioController private constructor(private val app: Application) {
             d.scanning -> "DAB+" to "Scanning for stations"
             // The notification stays during a call: the service keeps the app alive to resume.
             resume != null && d.playing == null -> pausedTitle to "Paused, resumes after the call"
-            d.playing != null -> d.playing.label to (d.status?.text ?: "DAB+ · ${d.playing.ensemble}")
+            d.playing != null -> d.playing.label to (d.status?.text ?: "${d.status?.standard ?: "DAB+"} · ${d.playing.ensemble}")
             else -> null
         }
         ListeningService.update(app, shown?.first, shown?.second ?: "")
@@ -647,9 +647,9 @@ class RadioController private constructor(private val app: Application) {
 
     private val dab = DabReceiver(object : DabReceiver.Listener {
         override fun onStatus(status: DabStatus) {
-            val before = _dab.value.status?.text
+            val before = _dab.value.status
             _dab.update { it.copy(status = status, connecting = false) }
-            if (status.text != before) updateNotification()
+            if (status.text != before?.text || status.standard != before?.standard) updateNotification()
         }
         override fun onStopped(error: String?) {
             scanJob?.cancel()

@@ -204,7 +204,7 @@ private fun NowPlayingBar(vm: RadioController) {
             (rds?.name ?: frequency) to (rds?.text ?: if (rds?.name != null) "$frequency · $state" else state)
         }
         playingDab != null -> playingDab.label to
-            (dab.status?.text ?: ("DAB+ · ${playingDab.ensemble}" + (if (connecting) " · connecting…" else "")))
+            (dab.status?.text ?: ("${dab.status?.standard ?: "DAB+"} · ${playingDab.ensemble}" + (if (connecting) " · connecting…" else "")))
         web != null -> web!!.let { np -> (np.station ?: "Webradio") to (np.error ?: np.title ?: "Webradio") }
         else -> null to null
     }

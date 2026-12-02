@@ -39,7 +39,7 @@ gradlew testDebugUnitTest --tests "*DemoSignal*"
 python tools/fake_rtl_tcp.py %TEMP%\dab-demo.iq --only 220352000
 ```
 
-In the app: Settings → Source "Network", address `10.0.2.2`, port `1234`, then DAB+ → Scan. "Ensemble Démo" shows up on channel 11C with 3 stations (audio: AAC-LC silence).
+In the app: Settings → Source "Network", address `10.0.2.2`, port `1234`, then DAB+ → Scan. "Ensemble Démo" shows up on channel 11C with 4 stations: three DAB+ (audio: AAC-LC silence) and one classic DAB playing test tones.
 
 ## Not yet validated on a real signal
 

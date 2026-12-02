@@ -6,9 +6,10 @@ import java.io.BufferedOutputStream
 import java.io.File
 
 /**
- * Writes a demo DAB+ ensemble as rtl_tcp bytes, for tools/fake_rtl_tcp.py:
+ * Writes a demo ensemble as rtl_tcp bytes, for tools/fake_rtl_tcp.py:
  *   DAB_DEMO_IQ=dab-demo.iq gradlew testDebugUnitTest --tests "*DemoSignal*"
- * The audio is valid AAC-LC silence, so the platform decoder accepts it.
+ * Three DAB+ stations, whose audio is valid AAC-LC silence so that the platform decoder accepts
+ * it, and one classic DAB station playing the tones of the MPEG Layer II test file.
  */
 class DemoSignal {
 
@@ -44,10 +45,14 @@ class DemoSignal {
         val path = System.getenv("DAB_DEMO_IQ")
         assumeTrue(path != null)
         val lc = AacConfig(dac48 = true, sbr = false, stereo = false, ps = false)
+        val mp2 = requireNotNull(javaClass.getResourceAsStream("/mp2/stereo48.mp2")).use { it.readBytes() }
+        val frames = (0 until mp2.size / 576).map { mp2.copyOfRange(it * 576, (it + 1) * 576) }
         val services = listOf(
             TxService(0xF101, "Démo Musique", 0, 0, 54, false, 3, lc, { _, _, len -> silentAu(len) }),
             TxService(0xF102, "Démo Info", 1, 54, 48, false, 3, lc, { _, _, len -> silentAu(len) }),
             TxService(0xF103, "Radio Française", 2, 102, 72, false, 3, lc, { _, _, len -> silentAu(len) }),
+            // 192 kbit/s, UEP level 3 (table index 45, 140 capacity units).
+            TxService(0xF104, "Démo Classique", 3, 174, 140, false, 3, lc, { _, _, len -> ByteArray(len) }, 45, { frames[it % frames.size] }),
         )
         val tx = DabTransmitter(0xF00D, "Ensemble Démo", services, rxVariant = 0)
         BufferedOutputStream(File(path!!).outputStream(), 1 shl 20).use {
