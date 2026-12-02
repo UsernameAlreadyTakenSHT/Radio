@@ -33,6 +33,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
@@ -99,6 +101,7 @@ import io.github.usernamealreadytakensht.radio.RadioController
 import io.github.usernamealreadytakensht.radio.RegionChoice
 import io.github.usernamealreadytakensht.radio.SdrSource
 import io.github.usernamealreadytakensht.radio.SdrState
+import io.github.usernamealreadytakensht.radio.countryName
 import io.github.usernamealreadytakensht.radio.dialBand
 import io.github.usernamealreadytakensht.radio.tuningBand
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
@@ -341,7 +344,7 @@ private fun StationLogo(url: String?, name: String, highlighted: Boolean, enable
 
 /** Connected button group: one choice among a few, à la segmented button. */
 @Composable
-private fun <T> ChoiceGroup(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> ChoiceGroup(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -385,6 +388,8 @@ private fun WebTab(vm: RadioController) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val now by vm.nowPlaying.collectAsStateWithLifecycle()
     val keys = favorites.map { it.key }.toSet()
+    var filters by rememberSaveable { mutableStateOf(false) }
+    if (filters) WebFiltersSheet(s, vm) { filters = false }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -405,20 +410,14 @@ private fun WebTab(vm: RadioController) {
                 modifier = Modifier.size(IconButtonDefaults.mediumContainerSize()),
             ) { Icon(RadioIcons.Search, contentDescription = "Search") }
         }
-        Box(Modifier.padding(horizontal = 16.dp)) {
-            ChoiceGroup(listOf(true, false), s.countryOnly, { if (it) Locale.getDefault().displayCountry.ifEmpty { "My country" } else "World" }, vm::setCountryOnly)
-        }
-        // Genres: one at a time, a second tap drops it.
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(RadioBrowser.GENRES) { genre ->
-                FilterChip(
-                    selected = s.genre == genre,
-                    onClick = { vm.toggleGenre(genre) },
-                    label = { Text(genre.replaceFirstChar { it.uppercase() }) },
-                )
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                ChoiceGroup(listOf(true, false), s.countryOnly, { if (it) countryName(s.countryCode) else "World" }, vm::setCountryOnly)
+            }
+            Spacer(Modifier.width(8.dp))
+            // Genre, country, language, quality and order; the badge counts those that are set.
+            BadgedBox(badge = { if (s.activeFilters > 0) Badge { Text("${s.activeFilters}") } }) {
+                FilledTonalIconButton(onClick = { filters = true }) { Icon(RadioIcons.Filter, contentDescription = "Filters") }
             }
         }
         FavoritesRow(favorites.filterIsInstance<Favorite.Web>(), vm::playFavorite)

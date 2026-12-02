@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Webradio**: a Filters panel with the genre, any country, the language, a minimum quality and the sort order; the filters are kept between launches. The genres moved from the row under the search into this panel.
+
+### Fixed
+- A classic DAB station was labelled "DAB+" in the bar and the notification.
+
 ## v0.1.1 — 2026-12-02
 
 Second test version. Nothing added since 0.1.0 has been tried on a real signal either, and FM, AM and DAB still wait for their first real RTL-SDR key: expect bugs, and please report what you run into.

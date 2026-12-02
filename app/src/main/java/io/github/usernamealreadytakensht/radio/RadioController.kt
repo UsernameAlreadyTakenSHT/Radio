@@ -18,7 +18,10 @@ import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import io.github.usernamealreadytakensht.radio.sdr.SdrReceiver
 import io.github.usernamealreadytakensht.radio.ui.formatFrequency
 import io.github.usernamealreadytakensht.radio.web.RadioBrowser
+import io.github.usernamealreadytakensht.radio.web.Country
 import io.github.usernamealreadytakensht.radio.web.Station
+import io.github.usernamealreadytakensht.radio.web.StationFilters
+import io.github.usernamealreadytakensht.radio.web.StationOrder
 import io.github.usernamealreadytakensht.radio.web.WebPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,9 +38,25 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 
+/** The name of a country from its ISO 3166 code, in the phone's language. */
+fun countryName(code: String): String =
+    runCatching { Locale.Builder().setRegion(code).build().displayCountry }.getOrDefault("").ifEmpty { code.ifEmpty { "My country" } }
+
 data class WebState(
     val query: String = "",
+    /** Only the stations of [countryCode], or those of the whole world. */
     val countryOnly: Boolean = true,
+    /** The phone's country, unless another was picked. */
+    val countryCode: String = Locale.getDefault().country,
+    /** As the directory spells it ("french"), or null for any. */
+    val language: String? = null,
+    /** Least bit rate wanted, in kbit/s; 0 for any. */
+    val minBitrate: Int = 0,
+    val order: StationOrder = StationOrder.POPULAR,
+    /** What the country and language filters offer, loaded when the filters are opened. */
+    val countries: List<Country> = emptyList(),
+    val languages: List<String> = emptyList(),
+    val listsLoading: Boolean = false,
     /** Genre to browse, one of [RadioBrowser.GENRES], or null for all. */
     val genre: String? = null,
     /** Show the stations' logos, fetched from their own sites. */
@@ -45,7 +64,17 @@ data class WebState(
     val loading: Boolean = false,
     val stations: List<Station> = emptyList(),
     val error: String? = null,
-)
+) {
+    /** How many filters differ from a plain search of the phone's country. */
+    val activeFilters: Int
+        get() = listOf(
+            genre != null,
+            !countryOnly || countryCode != Locale.getDefault().country,
+            language != null,
+            minBitrate > 0,
+            order != StationOrder.POPULAR,
+        ).count { it }
+}
 
 enum class SdrSource { LOCAL, NETWORK }
 
@@ -200,7 +229,7 @@ class RadioController private constructor(private val app: Application) {
 
     // ---- Webradio ----
 
-    private val _web = MutableStateFlow(WebState(logos = storage.logos))
+    private val _web = MutableStateFlow(storage.loadWebFilters(WebState(logos = storage.logos)))
     val web = _web.asStateFlow()
 
     private val webPlayer = WebPlayer(app)
@@ -224,19 +253,44 @@ class RadioController private constructor(private val app: Application) {
     fun setQuery(query: String) = _web.update { it.copy(query = query) }
 
     /** Picks a genre, or drops it when it is the current one. */
-    fun toggleGenre(genre: String) {
-        _web.update { it.copy(genre = genre.takeIf { g -> g != it.genre }) }
-        search()
-    }
+    fun toggleGenre(genre: String) = filter { it.copy(genre = genre.takeIf { g -> g != it.genre }) }
 
     fun setLogos(on: Boolean) {
         storage.logos = on
         _web.update { it.copy(logos = on) }
     }
 
-    fun setCountryOnly(on: Boolean) {
-        _web.update { it.copy(countryOnly = on) }
+    fun setCountryOnly(on: Boolean) = filter { it.copy(countryOnly = on) }
+
+    /** A country by its code, or the whole world with null. */
+    fun setCountry(code: String?) = filter { if (code == null) it.copy(countryOnly = false) else it.copy(countryOnly = true, countryCode = code) }
+
+    fun setLanguage(language: String?) = filter { it.copy(language = language) }
+
+    fun setMinBitrate(kbps: Int) = filter { it.copy(minBitrate = kbps) }
+
+    fun setOrder(order: StationOrder) = filter { it.copy(order = order) }
+
+    fun resetFilters() = filter {
+        it.copy(genre = null, countryOnly = true, countryCode = Locale.getDefault().country, language = null, minBitrate = 0, order = StationOrder.POPULAR)
+    }
+
+    /** Changes a filter, remembers it and searches again. */
+    private fun filter(change: (WebState) -> WebState) {
+        storage.saveWebFilters(_web.updateAndGet(change))
         search()
+    }
+
+    /** Fetches the countries and languages the filters offer, once. */
+    fun loadFilterLists() {
+        val s = _web.value
+        if (s.listsLoading || (s.countries.isNotEmpty() && s.languages.isNotEmpty())) return
+        _web.update { it.copy(listsLoading = true) }
+        scope.launch {
+            val countries = runCatching { RadioBrowser.countries() }.getOrDefault(emptyList())
+            val languages = runCatching { RadioBrowser.languages() }.getOrDefault(emptyList())
+            _web.update { it.copy(countries = countries, languages = languages, listsLoading = false) }
+        }
     }
 
     fun search() {
@@ -245,7 +299,16 @@ class RadioController private constructor(private val app: Application) {
         searchJob = scope.launch {
             _web.update { it.copy(loading = true, error = null) }
             try {
-                val stations = RadioBrowser.search(s.query, if (s.countryOnly) Locale.getDefault().country.ifEmpty { null } else null, s.genre)
+                val stations = RadioBrowser.search(
+                    s.query,
+                    StationFilters(
+                        countryCode = s.countryCode.takeIf { s.countryOnly && it.isNotEmpty() },
+                        tag = s.genre,
+                        language = s.language,
+                        minBitrate = s.minBitrate,
+                        order = s.order,
+                    ),
+                )
                 _web.update { it.copy(loading = false, stations = stations) }
             } catch (e: CancellationException) {
                 throw e

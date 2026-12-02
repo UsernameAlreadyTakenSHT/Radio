@@ -25,6 +25,29 @@ data class Station(
         ).joinToString(" · ")
 }
 
+/** How the directory sorts what it returns. */
+enum class StationOrder(val label: String, val param: String, val reverse: Boolean) {
+    POPULAR("Most listened", "clickcount", true),
+    VOTES("Best rated", "votes", true),
+    TRENDING("Trending", "clicktrend", true),
+    BITRATE("Highest quality", "bitrate", true),
+    NAME("Name", "name", false),
+}
+
+/** What narrows a search, besides the name: null or 0 where a filter is off. */
+data class StationFilters(
+    val countryCode: String? = null,
+    /** A genre such as "jazz". */
+    val tag: String? = null,
+    val language: String? = null,
+    /** In kbit/s. */
+    val minBitrate: Int = 0,
+    val order: StationOrder = StationOrder.POPULAR,
+)
+
+/** A country of the directory, by its ISO 3166 code, and its number of stations. */
+data class Country(val code: String, val stations: Int)
+
 /** Free, community-run station directory: https://www.radio-browser.info */
 object RadioBrowser {
     /** Used when the list of servers cannot be looked up. */
@@ -49,21 +72,44 @@ object RadioBrowser {
         "80s", "90s", "metal", "country", "reggae", "latin", "folk", "soul", "blues", "chillout", "sports",
     )
 
-    /** Most listened stations first; [tag] is a genre such as "jazz". */
-    suspend fun search(name: String, countryCode: String?, tag: String? = null): List<Station> = withContext(Dispatchers.IO) {
+    /** The first hundred stations that match [name] and [filters], in the order they ask for. */
+    suspend fun search(name: String, filters: StationFilters): List<Station> = withContext(Dispatchers.IO) {
         val params = buildString {
-            append("hidebroken=true&order=clickcount&reverse=true&limit=100")
+            append("hidebroken=true&limit=100&order=").append(filters.order.param).append("&reverse=").append(filters.order.reverse)
             if (name.isNotBlank()) append("&name=").append(URLEncoder.encode(name.trim(), "UTF-8"))
-            if (countryCode != null) append("&countrycode=").append(countryCode)
-            if (tag != null) append("&tag=").append(URLEncoder.encode(tag, "UTF-8"))
+            if (filters.countryCode != null) append("&countrycode=").append(filters.countryCode)
+            if (filters.tag != null) append("&tag=").append(URLEncoder.encode(filters.tag, "UTF-8"))
+            if (filters.language != null) append("&language=").append(URLEncoder.encode(filters.language, "UTF-8"))
+            if (filters.minBitrate > 0) append("&bitrateMin=").append(filters.minBitrate)
         }
+        parse(request("stations/search?$params"))
+    }
+
+    /** The countries that have stations, with how many. */
+    suspend fun countries(): List<Country> = withContext(Dispatchers.IO) {
+        val array = request("countries?hidebroken=true")
+        (0 until array.length()).mapNotNull { k ->
+            val o = array.getJSONObject(k)
+            val code = o.optString("iso_3166_1").uppercase()
+            if (code.length == 2) Country(code, o.optInt("stationcount")) else null
+        }.distinctBy { it.code }
+    }
+
+    /** The languages most stations broadcast in, as the directory spells them, the most used first. */
+    suspend fun languages(): List<String> = withContext(Dispatchers.IO) {
+        val array = request("languages?hidebroken=true&order=stationcount&reverse=true&limit=80")
+        (0 until array.length()).map { array.getJSONObject(it).optString("name").trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    /** Asks the servers in turn for /json/[path]; the one that answers is asked first next time. */
+    private fun request(path: String): JSONArray {
         val list = servers ?: lookUpServers()
         var failure: Exception? = null
         for (server in list) {
             try {
-                val stations = fetch("https://$server/json/stations/search?$params")
+                val array = fetch("https://$server/json/$path")
                 servers = listOf(server) + (list - server)
-                return@withContext stations
+                return array
             } catch (e: IOException) {
                 failure = e
             } catch (e: org.json.JSONException) {
@@ -73,14 +119,14 @@ object RadioBrowser {
         throw failure ?: IOException("no server")
     }
 
-    private fun fetch(url: String): List<Station> {
+    private fun fetch(url: String): JSONArray {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 6000
         conn.readTimeout = 8000
         conn.setRequestProperty("User-Agent", "Radio/0.1.0")
         try {
             if (conn.responseCode != 200) throw IOException("HTTP ${conn.responseCode}")
-            return parse(JSONArray(conn.inputStream.bufferedReader().use { it.readText() }))
+            return JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
         } finally {
             conn.disconnect()
         }

@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.usernamealreadytakensht.radio.dab.DabStation
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import io.github.usernamealreadytakensht.radio.web.Station
+import io.github.usernamealreadytakensht.radio.web.StationOrder
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -78,6 +79,27 @@ class Storage(context: Context) {
     var logos: Boolean
         get() = prefs.getBoolean("logos", true)
         set(value) = prefs.edit().putBoolean("logos", value).apply()
+
+    /** The webradio filters; the country is kept only when it is not the phone's. */
+    fun loadWebFilters(d: WebState): WebState = d.copy(
+        countryOnly = prefs.getBoolean("webCountryOnly", d.countryOnly),
+        countryCode = prefs.getString("webCountry", null) ?: d.countryCode,
+        language = prefs.getString("webLanguage", null),
+        genre = prefs.getString("webGenre", null),
+        minBitrate = prefs.getInt("webBitrate", d.minBitrate),
+        order = StationOrder.entries.firstOrNull { it.name == prefs.getString("webOrder", null) } ?: d.order,
+    )
+
+    fun saveWebFilters(s: WebState) {
+        prefs.edit()
+            .putBoolean("webCountryOnly", s.countryOnly)
+            .putString("webCountry", s.countryCode.takeIf { it != java.util.Locale.getDefault().country })
+            .putString("webLanguage", s.language)
+            .putString("webGenre", s.genre)
+            .putInt("webBitrate", s.minBitrate)
+            .putString("webOrder", s.order.name)
+            .apply()
+    }
 
     fun loadFmStations(): List<FmStation> = runCatching {
         val a = JSONArray(prefs.getString("fm", "[]"))
