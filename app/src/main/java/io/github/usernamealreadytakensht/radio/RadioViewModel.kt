@@ -231,14 +231,10 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- FM / AM ----
 
-    private val _sdr = MutableStateFlow(
-        storage.loadSource()?.let { (network, host, port) ->
-            SdrState(source = if (network) SdrSource.NETWORK else SdrSource.LOCAL, host = host, port = port)
-        } ?: SdrState(),
-    )
+    private val _sdr = MutableStateFlow(storage.loadSdr())
     val sdr = _sdr.asStateFlow()
 
-    private fun saveSource() = _sdr.value.let { storage.saveSource(it.source == SdrSource.NETWORK, it.host, it.port) }
+    private fun saveSettings() = storage.saveSdr(_sdr.value)
 
     private val receiver = SdrReceiver(object : SdrReceiver.Listener {
         override fun onConnected(tuner: String) = _sdr.update { it.copy(connecting = false, tuner = tuner) }
@@ -251,31 +247,34 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSource(source: SdrSource) {
         _sdr.update { it.copy(source = source) }
-        saveSource()
+        saveSettings()
     }
 
     fun setHost(host: String) {
         _sdr.update { it.copy(host = host.trim()) }
-        saveSource()
+        saveSettings()
     }
 
     fun setPort(port: String) {
         _sdr.update { it.copy(port = port.filter(Char::isDigit).take(5)) }
-        saveSource()
+        saveSettings()
     }
 
     fun setDirectSampling(on: Boolean) {
         _sdr.update { it.copy(directSampling = on) }
+        saveSettings()
         restartIfActive(SdrMode.AM)
     }
 
     fun setAmBandwidth(b: AmBandwidth) {
         _sdr.update { it.copy(amBandwidth = b) }
+        saveSettings()
         restartIfActive(SdrMode.AM)
     }
 
     fun setBiasTee(on: Boolean) {
         _sdr.update { it.copy(biasTee = on) }
+        saveSettings()
         // Applied by whichever receiver runs, without reconnecting.
         receiver.setBiasTee(on)
         dab.setBiasTee(on)
@@ -314,6 +313,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFrequency(mode: SdrMode, hz: Long) {
         val s = _sdr.updateAndGet { if (mode == SdrMode.FM) it.copy(fmHz = hz) else it.copy(amHz = hz) }
+        saveSettings()
         if (s.activeMode == mode) {
             receiver.tune(hz)
             updateNotification()
@@ -322,12 +322,14 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutoGain(auto: Boolean) {
         val s = _sdr.updateAndGet { it.copy(autoGain = auto) }
+        saveSettings()
         receiver.setGain(s.gain)
         dab.setGain(s.gain)
     }
 
     fun setGainDb(db: Float) {
         val s = _sdr.updateAndGet { it.copy(gainDb = db) }
+        saveSettings()
         receiver.setGain(s.gain)
         dab.setGain(s.gain)
     }

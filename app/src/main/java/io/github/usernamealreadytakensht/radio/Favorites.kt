@@ -27,7 +27,7 @@ sealed class Favorite {
     }
 }
 
-/** Favourites and DAB+ scan results, kept in the app's preferences as JSON. */
+/** Favourites, receiver settings and DAB+ scan results, kept in the app's preferences as JSON. */
 class Storage(context: Context) {
     private val prefs = context.getSharedPreferences("radio", Context.MODE_PRIVATE)
 
@@ -42,14 +42,32 @@ class Storage(context: Context) {
         prefs.edit().putString("favorites", a.toString()).apply()
     }
 
-    /** Source settings: (network source?, host, port). */
-    fun loadSource(): Triple<Boolean, String, String>? {
-        val host = prefs.getString("host", null) ?: return null
-        return Triple(prefs.getBoolean("network", false), host, prefs.getString("port", "1234")!!)
+    /** The receiver settings as they were left: source, frequencies, gain, Bias-T, AM options. */
+    fun loadSdr(): SdrState {
+        val d = SdrState()
+        return d.copy(
+            source = if (prefs.getBoolean("network", false)) SdrSource.NETWORK else SdrSource.LOCAL,
+            host = prefs.getString("host", null) ?: d.host,
+            port = prefs.getString("port", null) ?: d.port,
+            fmHz = prefs.getLong("fmHz", d.fmHz),
+            amHz = prefs.getLong("amHz", d.amHz),
+            autoGain = prefs.getBoolean("autoGain", d.autoGain),
+            gainDb = prefs.getFloat("gainDb", d.gainDb),
+            directSampling = prefs.getBoolean("directSampling", d.directSampling),
+            amBandwidth = prefs.getString("amBandwidth", null)
+                ?.let { name -> AmBandwidth.entries.firstOrNull { it.name == name } } ?: d.amBandwidth,
+            biasTee = prefs.getBoolean("biasTee", d.biasTee),
+        )
     }
 
-    fun saveSource(network: Boolean, host: String, port: String) {
-        prefs.edit().putBoolean("network", network).putString("host", host).putString("port", port).apply()
+    fun saveSdr(s: SdrState) {
+        prefs.edit()
+            .putBoolean("network", s.source == SdrSource.NETWORK).putString("host", s.host).putString("port", s.port)
+            .putLong("fmHz", s.fmHz).putLong("amHz", s.amHz)
+            .putBoolean("autoGain", s.autoGain).putFloat("gainDb", s.gainDb)
+            .putBoolean("directSampling", s.directSampling).putString("amBandwidth", s.amBandwidth.name)
+            .putBoolean("biasTee", s.biasTee)
+            .apply()
     }
 
     fun loadDabStations(): List<DabStation> = runCatching {
