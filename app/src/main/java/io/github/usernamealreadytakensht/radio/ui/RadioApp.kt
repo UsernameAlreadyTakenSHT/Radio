@@ -114,6 +114,11 @@ private const val FM_MIN = 87_500_000L
 private const val FM_MAX = 108_000_000L
 private const val FM_STEP = 100_000L
 
+/** AM outside the medium-wave band: shortwave stations sit on a 5 kHz grid. */
+private const val SW_MIN = 500_000L
+private const val SW_MAX = 30_000_000L
+private const val SW_STEP = 5_000L
+
 fun formatFrequency(mode: SdrMode, hz: Long): String = when (mode) {
     SdrMode.FM -> String.format(Locale.US, "%.1f MHz", hz / 1e6)
     SdrMode.AM -> if (hz < 2_000_000) "${hz / 1000} kHz" else String.format(Locale.US, "%.3f MHz", hz / 1e6)
@@ -402,7 +407,12 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val freq = s.frequency(mode)
     val active = s.activeMode == mode
-    val (min, max, step) = if (mode == SdrMode.FM) Triple(FM_MIN, FM_MAX, FM_STEP) else Triple(Region.mwMin, Region.mwMax, Region.mwStep)
+    // The dial covers the broadcast band.
+    val (bandMin, bandMax, bandStep) =
+        if (mode == SdrMode.FM) Triple(FM_MIN, FM_MAX, FM_STEP) else Triple(Region.mwMin, Region.mwMax, Region.mwStep)
+    // The buttons and the seek follow the frequency: on shortwave they stay on shortwave.
+    val (min, max, step) =
+        if (mode == SdrMode.AM && freq !in bandMin..bandMax) Triple(SW_MIN, SW_MAX, SW_STEP) else Triple(bandMin, bandMax, bandStep)
     val here = Favorite.Tuned(mode, freq, formatFrequency(mode, freq))
 
     Column(
@@ -434,7 +444,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                             shapes = IconButtonDefaults.shapes(),
                         ) { Icon(RadioIcons.Previous, contentDescription = "Previous station") }
                         FilledTonalIconButton(
-                            onClick = { vm.setFrequency(mode, (freq - step).coerceAtLeast(min)) },
+                            onClick = { vm.tune(mode, (freq - step).coerceAtLeast(min)) },
                             shapes = IconButtonDefaults.shapes(),
                         ) { Icon(RadioIcons.Minus, contentDescription = "Frequency −") }
                         // Play/stop: a large toggle whose shape morphs (round when off, square-ish when on).
@@ -462,7 +472,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                             }
                         }
                         FilledTonalIconButton(
-                            onClick = { vm.setFrequency(mode, (freq + step).coerceAtMost(max)) },
+                            onClick = { vm.tune(mode, (freq + step).coerceAtMost(max)) },
                             shapes = IconButtonDefaults.shapes(),
                         ) { Icon(RadioIcons.Plus, contentDescription = "Frequency +") }
                         FilledTonalIconButton(
@@ -472,9 +482,9 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                         ) { Icon(RadioIcons.Next, contentDescription = "Next station") }
                     }
                     Slider(
-                        value = freq.coerceIn(min, max).toFloat(),
-                        onValueChange = { v -> vm.setFrequency(mode, min + ((v - min) / step).roundToLong() * step) },
-                        valueRange = min.toFloat()..max.toFloat(),
+                        value = freq.coerceIn(bandMin, bandMax).toFloat(),
+                        onValueChange = { v -> vm.tune(mode, bandMin + ((v - bandMin) / bandStep).roundToLong() * bandStep) },
+                        valueRange = bandMin.toFloat()..bandMax.toFloat(),
                     )
                     if (s.seeking) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 }
@@ -489,7 +499,7 @@ private fun SdrTab(vm: RadioViewModel, mode: SdrMode) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                SectionCard("Any frequency") { ShortwaveEntry { vm.setFrequency(SdrMode.AM, it) } }
+                SectionCard("Any frequency") { ShortwaveEntry { vm.tune(SdrMode.AM, it) } }
             }
             if (mode == SdrMode.FM) BuiltInFmCard()
             SourceCard(s, vm)

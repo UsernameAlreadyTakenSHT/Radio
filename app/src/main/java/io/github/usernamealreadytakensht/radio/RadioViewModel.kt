@@ -321,6 +321,12 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         updateNotification()
     }
 
+    /** A frequency chosen by hand: ends a seek in progress. */
+    fun tune(mode: SdrMode, hz: Long) {
+        seekJob?.cancel()
+        setFrequency(mode, hz)
+    }
+
     fun setFrequency(mode: SdrMode, hz: Long) {
         val s = _sdr.updateAndGet { if (mode == SdrMode.FM) it.copy(fmHz = hz) else it.copy(amHz = hz) }
         saveSettings()
