@@ -75,6 +75,22 @@ object SlideTx {
         return out
     }
 
+    /**
+     * The PAD of the audio frames that carry [text] as a dynamic label: one frame per segment
+     * of 16 bytes, in UTF-8.
+     */
+    fun labelPads(text: String): List<ByteArray> {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val count = (bytes.size + 15) / 16
+        return (0 until count).map { k ->
+            val part = bytes.copyOfRange(k * 16, minOf(bytes.size, (k + 1) * 16))
+            val b0 = (if (k == 0) 0x40 else 0) or (if (k == count - 1) 0x20 else 0) or (part.size - 1)
+            val b1 = (if (k == 0) 15 else k) shl 4
+            val segment = withCrc(byteArrayOf(b0.toByte(), b1.toByte()) + part)
+            pad(byteArrayOf(ci(5, 2), 0), segment.copyOf(24))
+        }
+    }
+
     /** The data stream element that carries [pad] at the start of an AAC access unit. */
     fun dse(pad: ByteArray): ByteArray {
         check(pad.size < 255)

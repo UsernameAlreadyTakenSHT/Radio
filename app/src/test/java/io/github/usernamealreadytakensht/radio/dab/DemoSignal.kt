@@ -14,7 +14,7 @@ import javax.imageio.ImageIO
  *   DAB_DEMO_IQ=dab-demo.iq gradlew testDebugUnitTest --tests "*DemoSignal*"
  * Three DAB+ stations, whose audio is valid AAC-LC silence so that the platform decoder accepts
  * it, and one classic DAB station playing the tones of the MPEG Layer II test file. The first
- * station sends a slideshow picture.
+ * station sends a slideshow picture and a dynamic label.
  */
 class DemoSignal {
 
@@ -73,7 +73,14 @@ class DemoSignal {
         val frames = (0 until mp2.size / 576).map { mp2.copyOfRange(it * 576, (it + 1) * 576) }
         // The picture goes out in 48-byte X-PAD fields, one per access unit, and must fit in
         // the 294 whole access units of the file, which the fake server plays in a loop.
-        val pads = SlideTx.dataGroups(0x0001, slide(), 1000).flatMap { SlideTx.pads(it, 7) }
+        // The label slips in between, a segment every tenth access unit.
+        val picture = SlideTx.dataGroups(0x0001, slide(), 1000).flatMap { SlideTx.pads(it, 7) }
+        val label = SlideTx.labelPads("Sunrise – The Demo Orchestra")
+        val pads = ArrayList<ByteArray>()
+        for ((k, p) in picture.withIndex()) {
+            if (k % 10 == 5) pads += label[(k / 10) % label.size]
+            pads += p
+        }
         check(pads.size <= 294) { "slide too large: ${pads.size} access units" }
         val services = listOf(
             TxService(0xF101, "Démo Musique", 0, 0, 54, false, 3, lc, { sf, au, len ->

@@ -99,7 +99,13 @@ class MotTest {
     @Test
     fun slideshowOfADabPlusService() {
         val image = picture(1800, seed = 6)
-        val pads = SlideTx.dataGroups(0x0100, image, 600).flatMap { SlideTx.pads(it, 7) }
+        // The dynamic label goes out between the pieces of the picture.
+        val label = SlideTx.labelPads("Now: Été indien – Joe Dassin")
+        val pads = ArrayList<ByteArray>()
+        for ((k, p) in SlideTx.dataGroups(0x0100, image, 600).flatMap { SlideTx.pads(it, 7) }.withIndex()) {
+            if (k % 4 == 2) pads += label[(k / 4) % label.size]
+            pads += p
+        }
         val service = TxService(
             sid = 0xF301, label = "Images", subchannelId = 0, startCu = 0, sizeCu = 54,
             optionB = false, level = 3, config = AacConfig(dac48 = true, sbr = false, stereo = false, ps = false),
@@ -131,5 +137,6 @@ class MotTest {
         assertTrue("AUs ${pipeline.goodAus}", pipeline.goodAus >= 100)
         assertNotNull("no slide after ${pipeline.goodAus} access units", pipeline.slide)
         assertArrayEquals(image, pipeline.slide!!.bytes)
+        assertEquals("Now: Été indien – Joe Dassin", pipeline.text)
     }
 }
