@@ -15,6 +15,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -283,19 +290,54 @@ private fun SleepTimerButton(sleepAt: Long?, onSet: (Int?) -> Unit) {
     }
 }
 
-/** Favourites of one source, as chips; a tap plays. */
+/** Favourites of one source, as chips; a tap plays, a long press offers to remove. */
 @Composable
-private fun FavoritesRow(favorites: List<Favorite>, onPlay: (Favorite) -> Unit) {
+private fun FavoritesRow(favorites: List<Favorite>, onPlay: (Favorite) -> Unit, onRemove: (Favorite) -> Unit) {
     if (favorites.isEmpty()) return
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(favorites, key = { it.key }) { f ->
-            AssistChip(
-                onClick = { onPlay(f) },
-                label = { Text(f.name) },
-                leadingIcon = { Icon(RadioIcons.Star, null, Modifier.size(18.dp)) },
+        items(favorites, key = { it.key }) { f -> FavoriteChip(f, onPlay, onRemove) }
+    }
+}
+
+/** Looks like an assist chip, which has no long press of its own. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FavoriteChip(f: Favorite, onPlay: (Favorite) -> Unit, onRemove: (Favorite) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(8.dp)
+    Box {
+        Row(
+            Modifier
+                .heightIn(min = 32.dp)
+                .clip(shape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = "Remove from favourites",
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menu = true
+                    },
+                    onClick = { onPlay(f) },
+                )
+                .padding(start = 8.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(RadioIcons.Star, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Remove from favourites") },
+                onClick = {
+                    menu = false
+                    onRemove(f)
+                },
             )
         }
     }
@@ -428,7 +470,7 @@ private fun WebTab(vm: RadioController) {
                 FilledTonalIconButton(onClick = { filters = true }) { Icon(RadioIcons.Filter, contentDescription = "Filters") }
             }
         }
-        FavoritesRow(favorites.filterIsInstance<Favorite.Web>(), vm::playFavorite)
+        FavoritesRow(favorites.filterIsInstance<Favorite.Web>(), vm::playFavorite, vm::toggleFavorite)
         if (s.loading) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
         }
@@ -470,7 +512,7 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        FavoritesRow(favorites.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode }, vm::playFavorite)
+        FavoritesRow(favorites.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode }, vm::playFavorite, vm::toggleFavorite)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // The tuner: big frequency, transport controls, dial.
             Card(
@@ -830,7 +872,7 @@ private fun DabTab(vm: RadioController) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                FavoritesRow(favorites.filterIsInstance<Favorite.Dab>(), vm::playFavorite)
+                FavoritesRow(favorites.filterIsInstance<Favorite.Dab>(), vm::playFavorite, vm::toggleFavorite)
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(
