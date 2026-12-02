@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.usernamealreadytakensht.radio"
-        minSdk = 29
+        minSdk = 23
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"

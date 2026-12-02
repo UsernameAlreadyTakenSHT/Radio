@@ -2,6 +2,7 @@ package io.github.usernamealreadytakensht.radio.web
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -43,7 +44,7 @@ class WebPlayer(private val context: Context) {
     }
 
     private fun withController(block: (MediaController) -> Unit) =
-        future.addListener({ block(future.get()) }, context.mainExecutor)
+        future.addListener({ block(future.get()) }, ContextCompat.getMainExecutor(context))
 
     fun play(station: Station) {
         _nowPlaying.value = NowPlaying(station.name)

@@ -15,20 +15,40 @@ val DAB_CHANNELS = listOf(
     "13A" to 230784, "13B" to 232496, "13C" to 234208, "13D" to 235776, "13E" to 237488, "13F" to 239200,
 ).map { (name, khz) -> DabChannel(name, khz) }
 
-/** One programme of a multiplex. */
-data class DabService(val serviceId: Int, val label: String, val ensemble: String)
+fun dabChannel(name: String) = DAB_CHANNELS.firstOrNull { it.name == name }
 
-/**
- * What the DAB+ decoder will offer. Not implemented yet: DAB+ needs OFDM demodulation at
- * 2.048 MS/s, FIC parsing, Reed-Solomon and HE-AAC v2 decoding. The plan is to build an existing
- * C++ core (welle.io's backend or dablin, both GPL) with the NDK and feed it the same rtl_tcp
- * I/Q stream as FM and AM.
- */
-interface DabDecoder {
-    /** Tunes to [channel] and lists the services found within a few seconds. */
-    suspend fun scan(channel: DabChannel): List<DabService>
+/** Where a sub-channel sits in the CIF and how it is protected. */
+data class Subchannel(
+    val id: Int,
+    val startCu: Int,
+    val sizeCu: Int,
+    /** Null for unequal error protection (MP2 services, not decoded). */
+    val puncturing: Puncturing?,
+    val bitrateKbps: Int,
+    val protection: String,
+)
 
-    fun play(service: DabService)
+/** A programme of the ensemble. */
+data class DabService(
+    val sid: Int,
+    val label: String,
+    val subchannelId: Int,
+    /** False for old DAB (MP2), which this decoder does not play. */
+    val dabPlus: Boolean,
+)
 
-    fun stop()
-}
+data class Ensemble(
+    val id: Int?,
+    val label: String?,
+    val services: List<DabService>,
+    val subchannels: Map<Int, Subchannel>,
+)
+
+/** A station found by a scan, enough to tune to it again. */
+data class DabStation(
+    val channel: String,
+    val ensemble: String,
+    val sid: Int,
+    val label: String,
+    val bitrateKbps: Int,
+)

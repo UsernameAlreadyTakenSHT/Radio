@@ -1,0 +1,149 @@
+package io.github.usernamealreadytakensht.radio.dab
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import kotlin.random.Random
+
+class DabTest {
+
+    @Test
+    fun reedSolomonCorrectsFiveBytes() {
+        val r = Random(3)
+        repeat(50) {
+            val data = IntArray(110) { r.nextInt(256) }
+            val cw = data + ReedSolomon.parity(data)
+            val clean = cw.copyOf()
+            assertTrue(ReedSolomon.correct(cw.copyOf()))
+            val errors = r.nextInt(1, 6)
+            val positions = (0 until 120).shuffled(r).take(errors)
+            for (p in positions) cw[p] = cw[p] xor r.nextInt(1, 256)
+            assertTrue(ReedSolomon.correct(cw))
+            assertArrayEquals(clean, cw)
+        }
+    }
+
+    @Test
+    fun reedSolomonRefusesTooManyErrors() {
+        val r = Random(4)
+        var refused = 0
+        repeat(50) {
+            val data = IntArray(110) { r.nextInt(256) }
+            val cw = data + ReedSolomon.parity(data)
+            for (p in (0 until 120).shuffled(r).take(8)) cw[p] = cw[p] xor r.nextInt(1, 256)
+            if (!ReedSolomon.correct(cw)) refused++
+        }
+        assertTrue("refused $refused", refused > 40)
+    }
+
+    @Test
+    fun eepProfilesFillTheirSubchannel() {
+        for (n in 1..12) {
+            for ((level, unit) in listOf(1 to 12, 2 to 8, 3 to 6, 4 to 4)) {
+                val p = Puncturing.eep(false, level, unit * n)!!
+                assertEquals("${level}-A n=$n", unit * n * 64, p.codedBits)
+                assertEquals(8 * n * 24, p.infoBits)
+            }
+            for ((level, unit) in listOf(1 to 27, 2 to 21, 3 to 18, 4 to 15)) {
+                val p = Puncturing.eep(true, level, unit * n)!!
+                assertEquals("${level}-B n=$n", unit * n * 64, p.codedBits)
+                assertEquals(32 * n * 24, p.infoBits)
+            }
+        }
+        assertEquals(2304, Puncturing.FIC.codedBits)
+        assertEquals(768, Puncturing.FIC.infoBits)
+    }
+
+    @Test
+    fun viterbiCorrectsNoise() {
+        val r = Random(5)
+        val bits = BooleanArray(768) { r.nextBoolean() }
+        val coded = Puncturing.FIC.puncture(ConvCode.encode(bits))
+        val soft = ByteArray(coded.size) {
+            val v = (if (coded[it]) -40 else 40) + (r.nextDouble() - 0.5) * 120
+            v.toInt().coerceIn(-127, 127).toByte()
+        }
+        val decoded = ConvCode.decode(Puncturing.FIC.depuncture(soft, 0), 768)
+        assertArrayEquals(bits, decoded)
+    }
+
+    @Test
+    fun frequencyInterleavingIsAPermutation() {
+        val ks = ModeI.carrierOf.toSet()
+        assertEquals(ModeI.CARRIERS, ks.size)
+        assertTrue(ks.all { it in -768..768 && it != 0 })
+    }
+
+    @Test
+    fun audioSpecificConfig() {
+        // AAC-LC 48 kHz mono, 960 samples: 00010 0011 0001 1 0 0 → 0x11 0x8C.
+        assertArrayEquals(byteArrayOf(0x11, 0x8C.toByte()), AacConfig(dac48 = true, sbr = false, stereo = false, ps = false).audioSpecificConfig())
+        assertEquals(4, AacConfig(dac48 = true, sbr = true, stereo = false, ps = true).audioSpecificConfig().size)
+    }
+
+    private fun services(): List<TxService> = listOf(
+        TxService(
+            sid = 0xF201, label = "Fréquence Test", subchannelId = 0, startCu = 0, sizeCu = 54,
+            optionB = false, level = 3, config = AacConfig(dac48 = true, sbr = false, stereo = false, ps = false),
+            payload = { sf, au, len -> Random(sf * 16 + au).nextBytes(len) },
+        ),
+        TxService(
+            sid = 0xF202, label = "Radio Deux", subchannelId = 1, startCu = 54, sizeCu = 64,
+            optionB = false, level = 2, config = AacConfig(dac48 = true, sbr = true, stereo = false, ps = true),
+            payload = { sf, au, len -> Random(1000 + sf * 16 + au).nextBytes(len) },
+        ),
+    )
+
+    private fun receive(signal: ByteArray, pipeline: DabPipeline) {
+        val pairs = 32_768
+        val i = FloatArray(pairs)
+        val q = FloatArray(pairs)
+        var p = 0
+        while (p + 2 * pairs <= signal.size) {
+            for (n in 0 until pairs) {
+                i[n] = ((signal[p + 2 * n].toInt() and 0xFF) - 127.5f) / 127.5f
+                q[n] = ((signal[p + 2 * n + 1].toInt() and 0xFF) - 127.5f) / 127.5f
+            }
+            pipeline.push(i, q, pairs)
+            p += 2 * pairs
+        }
+    }
+
+    @Test
+    fun decodesSyntheticEnsemble() {
+        for (variant in SubchannelDecoder.DELAYS.indices) {
+            val tx = services()
+            val transmitter = DabTransmitter(0xF00F, "Ensemble Démo", tx, rxVariant = variant)
+            val out = ByteArrayOutputStream()
+            transmitter.writeU8(out, frames = 40, offsetHz = 2300.0, snrDb = 12.0)
+
+            val received = ArrayList<ByteArray>()
+            DabPipeline.preferredVariant = 0
+            val pipeline = DabPipeline { _, buf, off, len -> received += buf.copyOfRange(off, off + len) }
+            pipeline.selectedSid = 0xF201
+            receive(out.toByteArray(), pipeline)
+
+            assertTrue("frames ${pipeline.frames}", pipeline.frames >= 35)
+            val e = pipeline.fic.snapshot()
+            assertEquals("Ensemble Démo", e.label)
+            assertEquals(listOf("Fréquence Test", "Radio Deux"), e.services.map { it.label })
+            assertTrue(e.services.all { it.dabPlus })
+            val sub = e.subchannels[1]
+            assertNotNull(sub)
+            assertEquals(64, sub!!.bitrateKbps)
+            assertTrue("FIB ${pipeline.fic.goodFibs}/${pipeline.fic.totalFibs}", pipeline.fic.goodFibs * 10 > pipeline.fic.totalFibs * 9)
+
+            // Variants 0 and 2 differ on 1 bit in 16: either decodes the other's signal.
+            if (variant == 1) assertEquals("variant", 1, DabPipeline.preferredVariant)
+            assertTrue("AUs ${received.size}, bad ${pipeline.badAus}", received.size >= 30)
+            val sent = tx[0].sent.map { it.toList() }.toSet()
+            assertTrue(received.all { it.toList() in sent })
+            assertFalse(pipeline.badAus > received.size / 10)
+            assertEquals(AacConfig(dac48 = true, sbr = false, stereo = false, ps = false), pipeline.audioConfig)
+        }
+    }
+}
