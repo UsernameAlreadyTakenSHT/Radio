@@ -84,7 +84,10 @@ data class DabState(
     val connecting: Boolean = false,
     val status: DabStatus? = null,
     val error: String? = null,
-)
+) {
+    /** Clears everything the scan shows, whatever ended it. */
+    fun scanEnded() = copy(scanning = false, scanProgress = null, scanFraction = null)
+}
 
 class RadioViewModel(app: Application) : AndroidViewModel(app) {
     private val storage = Storage(app)
@@ -365,7 +368,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         override fun onStatus(status: DabStatus) = _dab.update { it.copy(status = status, connecting = false) }
         override fun onStopped(error: String?) {
             scanJob?.cancel()
-            _dab.update { it.copy(playing = null, scanning = false, scanProgress = null, connecting = false, status = null, error = error) }
+            _dab.update { it.copy(playing = null, connecting = false, status = null, error = error).scanEnded() }
             updateNotification()
         }
     })
@@ -381,14 +384,14 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             then?.invoke()
             updateNotification()
         }) { error ->
-            _dab.update { it.copy(connecting = false, scanning = false, playing = null, error = error) }
+            _dab.update { it.copy(connecting = false, playing = null, error = error).scanEnded() }
         }
     }
 
     fun playDab(station: DabStation) {
         val channel = dabChannel(station.channel) ?: return
         scanJob?.cancel()
-        _dab.update { it.copy(playing = station, scanning = false, scanProgress = null, error = null, connecting = !dab.running) }
+        _dab.update { it.copy(playing = station, error = null, connecting = !dab.running).scanEnded() }
         if (dab.running) {
             dab.select(channel, station.sid)
             updateNotification()
@@ -410,6 +413,8 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         val found = ArrayList<DabStation>()
         try {
             for ((index, channel) in DAB_CHANNELS.withIndex()) {
+                // The receiver stopped (key unplugged, server gone): its error is already shown.
+                if (!dab.running) return
                 _dab.update {
                     it.copy(
                         scanProgress = "Canal ${channel.name} (${index + 1}/${DAB_CHANNELS.size}) · ${found.size} stations",
@@ -434,10 +439,17 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                     found += DabStation(channel.name, e.label ?: channel.name, s.sid, s.label, e.subchannels[s.subchannelId]?.bitrateKbps ?: 0)
                 }
             }
-            storage.saveDabStations(found)
-            _dab.update { it.copy(stations = found) }
+            if (found.isEmpty()) {
+                // Keep the stations of an earlier scan: maybe the antenna was just badly placed.
+                _dab.update {
+                    it.copy(error = "Aucune station DAB+ trouvée. Vérifie l'antenne (verticale, près d'une fenêtre) ou monte le gain.")
+                }
+            } else {
+                storage.saveDabStations(found)
+                _dab.update { it.copy(stations = found) }
+            }
         } finally {
-            _dab.update { it.copy(scanning = false, scanProgress = null, scanFraction = null) }
+            _dab.update { it.scanEnded() }
             dab.stop()
             _dab.update { it.copy(status = null, connecting = false) }
             updateNotification()
@@ -447,7 +459,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     fun stopDab() {
         scanJob?.cancel()
         dab.stop()
-        _dab.update { it.copy(playing = null, scanning = false, scanProgress = null, connecting = false, status = null) }
+        _dab.update { it.copy(playing = null, connecting = false, status = null).scanEnded() }
         updateNotification()
     }
 
