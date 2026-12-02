@@ -3,6 +3,7 @@ package io.github.usernamealreadytakensht.radio
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -20,6 +21,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Before Android 12, Back destroys the screen, and FM, AM and DAB+ stop with it.
+        // Send the app to the background instead, as Android 12 and later do by themselves.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onBackPressedDispatcher.addCallback(this) { moveTaskToBack(true) }
+        }
         setContent { RadioTheme { RadioApp() } }
     }
 }
