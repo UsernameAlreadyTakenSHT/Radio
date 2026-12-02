@@ -24,7 +24,7 @@ data class Gain(val tenthsDb: Int?)
 class SdrReceiver(private val listener: Listener) {
     interface Listener {
         fun onConnected(tuner: String)
-        fun onSignal(db: Float)
+        fun onSignal(db: Float, stereo: Boolean)
         fun onStopped(error: String?)
     }
 
@@ -33,6 +33,8 @@ class SdrReceiver(private val listener: Listener) {
         val port: Int,
         val mode: SdrMode,
         val directSampling: Boolean,
+        val amBandwidthHz: Double,
+        val biasTee: Boolean,
         frequencyHz: Long,
         gain: Gain,
     ) {
@@ -44,9 +46,18 @@ class SdrReceiver(private val listener: Listener) {
 
     @Volatile private var session: Session? = null
 
-    fun start(host: String, port: Int, mode: SdrMode, frequencyHz: Long, gain: Gain, directSampling: Boolean) {
+    fun start(
+        host: String,
+        port: Int,
+        mode: SdrMode,
+        frequencyHz: Long,
+        gain: Gain,
+        directSampling: Boolean,
+        amBandwidthHz: Double,
+        biasTee: Boolean,
+    ) {
         stop()
-        val s = Session(host, port, mode, directSampling, frequencyHz, gain)
+        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, frequencyHz, gain)
         session = s
         Thread({ run(s) }, "sdr-$mode").apply {
             priority = Thread.MAX_PRIORITY
@@ -82,11 +93,12 @@ class SdrReceiver(private val listener: Listener) {
                 s.client = c
                 c.connect()
                 c.setSampleRate(IQ_RATE)
-                if (s.mode == SdrMode.AM && s.directSampling) c.setDirectSampling(2)
+                c.setDirectSampling(if (s.mode == SdrMode.AM && s.directSampling) 2 else 0)
+                c.setBiasTee(s.biasTee)
                 notify(s) { listener.onConnected(c.tunerName) }
 
                 val audio = newAudioTrack().also { track = it; it.play() }
-                val chain = if (s.mode == SdrMode.FM) FmChain() else AmChain()
+                val chain = if (s.mode == SdrMode.FM) FmChain() else AmChain(s.amBandwidthHz)
                 val raw = ByteArray(BLOCK * 2)
                 val i = FloatArray(BLOCK)
                 val q = FloatArray(BLOCK)
@@ -105,12 +117,12 @@ class SdrReceiver(private val listener: Listener) {
                     c.readFully(raw)
                     phase = convertShiftQuarter(raw, BLOCK, i, q, phase)
                     val n = chain.process(i, q, BLOCK, out)
-                    audio.write(out, 0, n, AudioTrack.WRITE_BLOCKING)
+                    audio.write(out, 0, 2 * n, AudioTrack.WRITE_BLOCKING)
 
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastReport >= 300) {
                         lastReport = now
-                        notify(s) { listener.onSignal(chain.signalDb) }
+                        notify(s) { listener.onSignal(chain.signalDb, chain.stereo) }
                     }
                 }
             }
@@ -131,7 +143,7 @@ class SdrReceiver(private val listener: Listener) {
     }
 
     private fun newAudioTrack(): AudioTrack {
-        val min = AudioTrack.getMinBufferSize(AUDIO_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+        val min = AudioTrack.getMinBufferSize(AUDIO_RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
         return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -143,11 +155,11 @@ class SdrReceiver(private val listener: Listener) {
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                     .setSampleRate(AUDIO_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                     .build(),
             )
             // About 250 ms: absorbs network jitter.
-            .setBufferSizeInBytes(maxOf(min * 4, AUDIO_RATE))
+            .setBufferSizeInBytes(maxOf(min * 4, AUDIO_RATE * 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
     }

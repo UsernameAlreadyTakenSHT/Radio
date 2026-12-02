@@ -11,8 +11,11 @@ import kotlin.math.sqrt
 
 class DspTest {
 
-    /** Runs [chain] over [i]/[q] in uneven blocks, as the network delivers them. */
-    private fun run(chain: DemodChain, i: FloatArray, q: FloatArray): FloatArray {
+    /**
+     * Runs [chain] over [i]/[q] in uneven blocks, as the network delivers them; returns the
+     * left channel, or the right one with [right].
+     */
+    private fun run(chain: DemodChain, i: FloatArray, q: FloatArray, right: Boolean = false): FloatArray {
         val out = ArrayList<Float>()
         val buf = FloatArray(i.size)
         var pos = 0
@@ -20,11 +23,57 @@ class DspTest {
         while (pos < i.size) {
             val n = minOf(block, i.size - pos)
             val n2 = chain.process(i.copyOfRange(pos, pos + n), q.copyOfRange(pos, pos + n), n, buf)
-            for (k in 0 until n2) out += buf[k]
+            for (k in 0 until n2) out += buf[2 * k + if (right) 1 else 0]
             pos += n
             block = if (block == 10_000) 16_384 else 10_000
         }
         return out.toFloatArray()
+    }
+
+    /** FM-modulates a multiplex given per sample (75 kHz deviation for 1.0). */
+    private fun fm(seconds: Double, mpx: (Double) -> Double): Pair<FloatArray, FloatArray> {
+        val fs = IQ_RATE.toDouble()
+        val n = (fs * seconds).toInt()
+        val i = FloatArray(n)
+        val q = FloatArray(n)
+        var phase = 0.0
+        for (k in 0 until n) {
+            phase += 2 * PI * 75e3 * mpx(k / fs) / fs
+            i[k] = (0.5 * cos(phase)).toFloat()
+            q[k] = (0.5 * sin(phase)).toFloat()
+        }
+        return i to q
+    }
+
+    @Test
+    fun fmStereoSeparatesChannels() {
+        // Left: 1 kHz, right: silent. 0.9·[(L+R)/2 + (L−R)/2·sin(2ωp t)] + 0.09·sin(ωp t).
+        val (i, q) = fm(1.0) { t ->
+            val l = 0.8 * sin(2 * PI * 1000 * t)
+            val wp = 2 * PI * 19_000 * t
+            0.9 * (l / 2 + l / 2 * sin(2 * wp)) + 0.09 * sin(wp)
+        }
+        val chain = FmChain()
+        val left = run(chain, i, q)
+        assertTrue("pilot", chain.stereo)
+        val right = run(FmChain(), i, q, right = true)
+        val skip = AUDIO_RATE / 2
+        val l = rms(left, skip)
+        val r = rms(right, skip)
+        assertTrue("left $l", l > 0.2)
+        // At least 20 dB of separation.
+        assertTrue("left $l right $r", r < l / 10)
+    }
+
+    @Test
+    fun fmWithoutPilotStaysMono() {
+        val (i, q) = fm(0.5) { t -> 0.5 * sin(2 * PI * 1000 * t) }
+        val chain = FmChain()
+        val left = run(chain, i, q)
+        val right = run(FmChain(), i, q, right = true)
+        assertTrue(!chain.stereo)
+        val skip = AUDIO_RATE / 10
+        assertEquals(rms(left, skip), rms(right, skip), 1e-4)
     }
 
     private fun assertNear(expected: Int, actual: Int, tolerance: Int) =

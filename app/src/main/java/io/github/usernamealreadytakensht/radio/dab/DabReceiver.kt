@@ -1,0 +1,172 @@
+package io.github.usernamealreadytakensht.radio.dab
+
+import android.os.SystemClock
+import io.github.usernamealreadytakensht.radio.sdr.Gain
+import io.github.usernamealreadytakensht.radio.sdr.RtlTcpClient
+import java.util.concurrent.atomic.AtomicReference
+
+/** What the DAB+ receiver hears, reported a few times per second. */
+data class DabStatus(
+    val channel: String,
+    val synced: Boolean = false,
+    val snrDb: Float = 0f,
+    /** Share of FIBs with a good CRC, 0–100. */
+    val ficQuality: Int = 0,
+    val audio: String? = null,
+    /** Share of access units with a good CRC, 0–100; null before the first superframe. */
+    val audioQuality: Int? = null,
+    val ensemble: Ensemble? = null,
+)
+
+/**
+ * Runs [DabPipeline] on an rtl_tcp stream, on its own thread, and plays the selected service.
+ * Channel and service changes are queued and applied between two reads.
+ */
+class DabReceiver(private val listener: Listener) {
+    interface Listener {
+        fun onStatus(status: DabStatus)
+        fun onStopped(error: String?)
+    }
+
+    private data class Target(val channel: DabChannel, val sid: Int?)
+
+    private class Session(val host: String, val port: Int, target: Target, gain: Gain, val biasTee: Boolean) {
+        @Volatile var active = true
+        @Volatile var client: RtlTcpClient? = null
+        val pendingTarget = AtomicReference<Target?>(target)
+        val pendingGain = AtomicReference<Gain?>(gain)
+    }
+
+    @Volatile private var session: Session? = null
+
+    val running get() = session != null
+
+    fun start(host: String, port: Int, channel: DabChannel, sid: Int?, gain: Gain, biasTee: Boolean) {
+        stop()
+        val s = Session(host, port, Target(channel, sid), gain, biasTee)
+        session = s
+        Thread({ run(s) }, "dab").apply {
+            priority = Thread.MAX_PRIORITY
+            start()
+        }
+    }
+
+    /** Retunes (or only changes service when [channel] is the current one). */
+    fun select(channel: DabChannel, sid: Int?) {
+        session?.pendingTarget?.set(Target(channel, sid))
+    }
+
+    fun setGain(gain: Gain) {
+        session?.pendingGain?.set(gain)
+    }
+
+    fun stop() {
+        val s = session ?: return
+        session = null
+        s.active = false
+        s.client?.let { c -> Thread { runCatching { c.close() } }.start() }
+    }
+
+    private inline fun notify(s: Session, block: () -> Unit) {
+        if (session === s) block()
+    }
+
+    private fun run(s: Session) {
+        var error: String? = null
+        var player: AacPlayer? = null
+        try {
+            RtlTcpClient(s.host, s.port).use { c ->
+                s.client = c
+                c.connect()
+                c.setSampleRate(ModeI.SAMPLE_RATE)
+                c.setDirectSampling(0)
+                c.setBiasTee(s.biasTee)
+
+                val pipeline = DabPipeline { cfg, buf, off, len ->
+                    val p = player?.takeIf { it.config == cfg } ?: run {
+                        player?.release()
+                        AacPlayer(cfg).also { player = it }
+                    }
+                    p.decode(buf, off, len)
+                }
+                var channel: DabChannel? = null
+                val raw = ByteArray(BLOCK * 2)
+                val i = FloatArray(BLOCK)
+                val q = FloatArray(BLOCK)
+                val lut = FloatArray(256) { (it - 127.5f) / 127.5f }
+                var lastReport = 0L
+                var lastFibs = 0
+                var lastGood = 0
+                var lastAus = 0
+                var lastBad = 0
+                while (s.active) {
+                    s.pendingTarget.getAndSet(null)?.let { t ->
+                        if (t.channel != channel) {
+                            channel = t.channel
+                            c.setFrequency(t.channel.frequencyKhz * 1000L)
+                            pipeline.reset()
+                            lastFibs = 0; lastGood = 0; lastAus = 0; lastBad = 0
+                        }
+                        if (pipeline.selectedSid != t.sid) {
+                            player?.release()
+                            player = null
+                            lastAus = 0; lastBad = 0
+                        }
+                        pipeline.selectedSid = t.sid
+                    }
+                    s.pendingGain.getAndSet(null)?.let { g ->
+                        c.setManualGain(g.tenthsDb != null)
+                        g.tenthsDb?.let(c::setGain)
+                    }
+
+                    c.readFully(raw)
+                    for (n in 0 until BLOCK) {
+                        i[n] = lut[raw[2 * n].toInt() and 0xFF]
+                        q[n] = lut[raw[2 * n + 1].toInt() and 0xFF]
+                    }
+                    pipeline.push(i, q, BLOCK)
+
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastReport >= 500) {
+                        lastReport = now
+                        val fibs = pipeline.fic.totalFibs - lastFibs
+                        val good = pipeline.fic.goodFibs - lastGood
+                        lastFibs = pipeline.fic.totalFibs
+                        lastGood = pipeline.fic.goodFibs
+                        val aus = pipeline.goodAus - lastAus
+                        val bad = pipeline.badAus - lastBad
+                        lastAus = pipeline.goodAus
+                        lastBad = pipeline.badAus
+                        val status = DabStatus(
+                            channel = channel?.name ?: "",
+                            synced = pipeline.synced,
+                            snrDb = pipeline.snrDb,
+                            ficQuality = if (fibs > 0) 100 * good / fibs else 0,
+                            audio = pipeline.audioConfig?.let { cfg ->
+                                listOfNotNull(cfg.description, pipeline.subchannel?.let { "${it.bitrateKbps} kb/s" })
+                                    .joinToString(" · ")
+                            },
+                            audioQuality = if (aus + bad > 0) 100 * aus / (aus + bad) else null,
+                            ensemble = pipeline.fic.snapshot(),
+                        )
+                        notify(s) { listener.onStatus(status) }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            if (s.active) error = e.message ?: e.javaClass.simpleName
+        } finally {
+            s.client = null
+            player?.release()
+            notify(s) {
+                session = null
+                listener.onStopped(error)
+            }
+        }
+    }
+
+    private companion object {
+        /** About 16 ms of I/Q. */
+        const val BLOCK = 32_768
+    }
+}

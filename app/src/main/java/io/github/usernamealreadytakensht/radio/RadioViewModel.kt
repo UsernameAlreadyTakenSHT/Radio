@@ -1,20 +1,32 @@
 package io.github.usernamealreadytakensht.radio
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.usernamealreadytakensht.radio.dab.DabChannel
+import io.github.usernamealreadytakensht.radio.dab.DabReceiver
+import io.github.usernamealreadytakensht.radio.dab.DabStation
+import io.github.usernamealreadytakensht.radio.dab.DabStatus
+import io.github.usernamealreadytakensht.radio.dab.DAB_CHANNELS
+import io.github.usernamealreadytakensht.radio.dab.dabChannel
 import io.github.usernamealreadytakensht.radio.sdr.Gain
+import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import io.github.usernamealreadytakensht.radio.sdr.SdrReceiver
+import io.github.usernamealreadytakensht.radio.ui.formatFrequency
 import io.github.usernamealreadytakensht.radio.web.RadioBrowser
 import io.github.usernamealreadytakensht.radio.web.Station
 import io.github.usernamealreadytakensht.radio.web.WebPlayer
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 
@@ -28,6 +40,13 @@ data class WebState(
 
 enum class SdrSource { LOCAL, NETWORK }
 
+/** AM channel filter: half-bandwidth in Hz. */
+enum class AmBandwidth(val hz: Double, val label: String) {
+    NARROW(3_000.0, "Étroite"),
+    NORMAL(5_000.0, "Normale"),
+    WIDE(8_000.0, "Large"),
+}
+
 data class SdrState(
     val source: SdrSource = SdrSource.LOCAL,
     val host: String = "192.168.1.10",
@@ -38,18 +57,81 @@ data class SdrState(
     val gainDb: Float = 30f,
     /** HF through the RTL2832's Q branch, for keys without an upconverter (V3). */
     val directSampling: Boolean = false,
+    val amBandwidth: AmBandwidth = AmBandwidth.NORMAL,
+    /** 4.5 V on the antenna socket, for active antennas only. */
+    val biasTee: Boolean = false,
     /** Mode being received; null when stopped. */
     val activeMode: SdrMode? = null,
     val connecting: Boolean = false,
+    val seeking: Boolean = false,
     val tuner: String? = null,
     val signalDb: Float? = null,
+    val stereo: Boolean = false,
     val error: String? = null,
 ) {
     fun frequency(mode: SdrMode) = if (mode == SdrMode.FM) fmHz else amHz
     val gain get() = Gain(if (autoGain) null else (gainDb * 10).roundToInt())
 }
 
+data class DabState(
+    val stations: List<DabStation> = emptyList(),
+    val scanning: Boolean = false,
+    val scanProgress: String? = null,
+    /** Station playing, or the channel being scanned. */
+    val playing: DabStation? = null,
+    val connecting: Boolean = false,
+    val status: DabStatus? = null,
+    val error: String? = null,
+)
+
 class RadioViewModel(app: Application) : AndroidViewModel(app) {
+    private val storage = Storage(app)
+
+    // ---- Favourites ----
+
+    private val _favorites = MutableStateFlow(storage.loadFavorites())
+    val favorites = _favorites.asStateFlow()
+
+    fun isFavorite(key: String) = _favorites.value.any { it.key == key }
+
+    fun toggleFavorite(f: Favorite) {
+        val list = _favorites.updateAndGet { list ->
+            if (list.any { it.key == f.key }) list.filterNot { it.key == f.key } else list + f
+        }
+        storage.saveFavorites(list)
+    }
+
+    fun playFavorite(f: Favorite) = when (f) {
+        is Favorite.Web -> playWeb(f.station)
+        is Favorite.Tuned -> {
+            setFrequency(f.mode, f.frequencyHz)
+            if (_sdr.value.activeMode != f.mode) requestSdr(f.mode)
+            Unit
+        }
+        is Favorite.Dab -> playDab(f.station)
+    }
+
+    // ---- Sleep timer ----
+
+    private val _sleepAt = MutableStateFlow<Long?>(null)
+
+    /** elapsedRealtime at which everything stops, or null. */
+    val sleepAt = _sleepAt.asStateFlow()
+    private var sleepJob: Job? = null
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepJob?.cancel()
+        if (minutes == null) {
+            _sleepAt.value = null
+            return
+        }
+        _sleepAt.value = SystemClock.elapsedRealtime() + minutes * 60_000L
+        sleepJob = viewModelScope.launch {
+            delay(minutes * 60_000L)
+            _sleepAt.value = null
+            stopAll()
+        }
+    }
 
     // ---- Webradio ----
 
@@ -63,6 +145,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         search()
+        viewModelScope.launch { ListeningService.stops.collect { stopAll() } }
     }
 
     fun setQuery(query: String) = _web.update { it.copy(query = query) }
@@ -90,72 +173,275 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun playWeb(station: Station) {
         stopSdr()
+        stopDab()
         webPlayer.play(station)
     }
 
-    // ---- FM / AM through the RTL-SDR key ----
+    // ---- Connection to the key ----
+
+    /** Set while the UI must start the driver app; it then calls [onDriverResult]. */
+    private val _driverRequest = MutableStateFlow(false)
+    val driverRequest = _driverRequest.asStateFlow()
+    private var pendingStart: ((String, Int) -> Unit)? = null
+    private var pendingFail: ((String) -> Unit)? = null
+
+    /** Gets an rtl_tcp server (starting the driver app for the local key), then runs [start]. */
+    private fun withServer(start: (host: String, port: Int) -> Unit, fail: (String) -> Unit) {
+        val s = _sdr.value
+        if (s.source == SdrSource.NETWORK) {
+            val port = s.port.toIntOrNull()
+            if (s.host.isEmpty() || port == null || port !in 1..65535) {
+                fail("Adresse ou port du serveur rtl_tcp invalide")
+            } else {
+                start(s.host, port)
+            }
+        } else {
+            pendingStart = start
+            pendingFail = fail
+            _driverRequest.value = true
+        }
+    }
+
+    fun onDriverResult(error: String?) {
+        _driverRequest.value = false
+        val start = pendingStart
+        val fail = pendingFail
+        pendingStart = null
+        pendingFail = null
+        if (error == null) start?.invoke(RtlSdrDriver.HOST, RtlSdrDriver.PORT) else fail?.invoke(error)
+    }
+
+    private fun updateNotification() {
+        val s = _sdr.value
+        val d = _dab.value
+        val text = when {
+            s.activeMode != null -> "${s.activeMode.name} ${formatFrequency(s.activeMode, s.frequency(s.activeMode))}"
+            d.scanning -> "DAB+ : recherche des stations"
+            d.playing != null -> "DAB+ ${d.playing.label}"
+            else -> null
+        }
+        ListeningService.update(getApplication(), text)
+    }
+
+    // ---- FM / AM ----
 
     private val _sdr = MutableStateFlow(SdrState())
     val sdr = _sdr.asStateFlow()
 
     private val receiver = SdrReceiver(object : SdrReceiver.Listener {
         override fun onConnected(tuner: String) = _sdr.update { it.copy(connecting = false, tuner = tuner) }
-        override fun onSignal(db: Float) = _sdr.update { it.copy(signalDb = db) }
-        override fun onStopped(error: String?) =
+        override fun onSignal(db: Float, stereo: Boolean) = _sdr.update { it.copy(signalDb = db, stereo = stereo) }
+        override fun onStopped(error: String?) {
             _sdr.update { it.copy(activeMode = null, connecting = false, signalDb = null, error = error) }
+            updateNotification()
+        }
     })
 
     fun setSource(source: SdrSource) = _sdr.update { it.copy(source = source) }
     fun setHost(host: String) = _sdr.update { it.copy(host = host.trim()) }
     fun setPort(port: String) = _sdr.update { it.copy(port = port.filter(Char::isDigit).take(5)) }
-    fun setDirectSampling(on: Boolean) = _sdr.update { it.copy(directSampling = on) }
 
-    fun startSdr(mode: SdrMode, host: String, port: Int) {
+    fun setDirectSampling(on: Boolean) {
+        _sdr.update { it.copy(directSampling = on) }
+        restartIfActive(SdrMode.AM)
+    }
+
+    fun setAmBandwidth(b: AmBandwidth) {
+        _sdr.update { it.copy(amBandwidth = b) }
+        restartIfActive(SdrMode.AM)
+    }
+
+    fun setBiasTee(on: Boolean) {
+        _sdr.update { it.copy(biasTee = on) }
+        _sdr.value.activeMode?.let { restartIfActive(it) }
+    }
+
+    private fun restartIfActive(mode: SdrMode) {
+        if (_sdr.value.activeMode == mode) requestSdr(mode)
+    }
+
+    /** Starts FM or AM on the configured source. */
+    fun requestSdr(mode: SdrMode) {
+        withServer({ host, port -> startSdr(mode, host, port) }, ::onSdrError)
+    }
+
+    private fun startSdr(mode: SdrMode, host: String, port: Int) {
         webPlayer.stop()
-        val s = _sdr.updateAndGet { it.copy(activeMode = mode, connecting = true, tuner = null, signalDb = null, error = null) }
-        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling)
-    }
-
-    /** Starts on the network source; the local one goes through the driver app first. */
-    fun startNetwork(mode: SdrMode) {
-        val s = _sdr.value
-        val port = s.port.toIntOrNull()
-        if (s.host.isEmpty() || port == null || port !in 1..65535) {
-            _sdr.update { it.copy(error = "Adresse ou port du serveur rtl_tcp invalide") }
-            return
+        stopDab()
+        val s = _sdr.updateAndGet {
+            it.copy(activeMode = mode, connecting = true, tuner = null, signalDb = null, stereo = false, error = null)
         }
-        startSdr(mode, s.host, port)
+        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee)
+        updateNotification()
     }
 
-    fun onSdrError(message: String) = _sdr.update { it.copy(activeMode = null, connecting = false, error = message) }
+    private fun onSdrError(message: String) {
+        _sdr.update { it.copy(activeMode = null, connecting = false, error = message) }
+        updateNotification()
+    }
 
     fun stopSdr() {
+        seekJob?.cancel()
         receiver.stop()
-        _sdr.update { it.copy(activeMode = null, connecting = false, signalDb = null) }
+        _sdr.update { it.copy(activeMode = null, connecting = false, seeking = false, signalDb = null, stereo = false) }
+        updateNotification()
     }
 
     fun setFrequency(mode: SdrMode, hz: Long) {
         val s = _sdr.updateAndGet { if (mode == SdrMode.FM) it.copy(fmHz = hz) else it.copy(amHz = hz) }
-        if (s.activeMode == mode) receiver.tune(hz)
+        if (s.activeMode == mode) {
+            receiver.tune(hz)
+            updateNotification()
+        }
     }
 
     fun setAutoGain(auto: Boolean) {
         val s = _sdr.updateAndGet { it.copy(autoGain = auto) }
         receiver.setGain(s.gain)
+        dab.setGain(s.gain)
     }
 
     fun setGainDb(db: Float) {
         val s = _sdr.updateAndGet { it.copy(gainDb = db) }
         receiver.setGain(s.gain)
+        dab.setGain(s.gain)
+    }
+
+    private var seekJob: Job? = null
+
+    /**
+     * Steps [direction] (±1) through the band until the channel power stands out from the
+     * quietest level met on the way.
+     */
+    fun seek(mode: SdrMode, direction: Int, min: Long, max: Long, step: Long) {
+        if (_sdr.value.activeMode != mode) return
+        seekJob?.cancel()
+        seekJob = viewModelScope.launch {
+            _sdr.update { it.copy(seeking = true) }
+            var floor = Float.MAX_VALUE
+            var f = _sdr.value.frequency(mode)
+            try {
+                repeat(((max - min) / step).toInt()) {
+                    f += direction * step
+                    if (f > max) f = min
+                    if (f < min) f = max
+                    setFrequency(mode, f)
+                    delay(SEEK_SETTLE_MS)
+                    val level = _sdr.value.signalDb ?: return@launch
+                    if (it >= 2 && level > floor + SEEK_MARGIN_DB) return@launch
+                    floor = minOf(floor, level)
+                }
+            } finally {
+                _sdr.update { it.copy(seeking = false) }
+            }
+        }
+    }
+
+    // ---- DAB+ ----
+
+    private val _dab = MutableStateFlow(DabState(stations = storage.loadDabStations()))
+    val dabState = _dab.asStateFlow()
+
+    private val dab = DabReceiver(object : DabReceiver.Listener {
+        override fun onStatus(status: DabStatus) = _dab.update { it.copy(status = status, connecting = false) }
+        override fun onStopped(error: String?) {
+            scanJob?.cancel()
+            _dab.update { it.copy(playing = null, scanning = false, scanProgress = null, connecting = false, status = null, error = error) }
+            updateNotification()
+        }
+    })
+
+    private var scanJob: Job? = null
+
+    private fun startDab(channel: DabChannel, sid: Int?, then: (() -> Unit)? = null) {
+        withServer({ host, port ->
+            webPlayer.stop()
+            stopSdr()
+            val s = _sdr.value
+            dab.start(host, port, channel, sid, s.gain, s.biasTee)
+            then?.invoke()
+            updateNotification()
+        }) { error ->
+            _dab.update { it.copy(connecting = false, scanning = false, playing = null, error = error) }
+        }
+    }
+
+    fun playDab(station: DabStation) {
+        val channel = dabChannel(station.channel) ?: return
+        scanJob?.cancel()
+        _dab.update { it.copy(playing = station, scanning = false, scanProgress = null, error = null, connecting = !dab.running) }
+        if (dab.running) {
+            dab.select(channel, station.sid)
+            updateNotification()
+        } else {
+            startDab(channel, station.sid)
+        }
+    }
+
+    /** Tries every Band III channel and keeps the services found. */
+    fun scanDab() {
+        scanJob?.cancel()
+        _dab.update { it.copy(scanning = true, playing = null, scanProgress = "Connexion…", error = null, connecting = true) }
+        startDab(DAB_CHANNELS.first(), null) {
+            scanJob = viewModelScope.launch { runScan() }
+        }
+    }
+
+    private suspend fun runScan() {
+        val found = ArrayList<DabStation>()
+        try {
+            for ((index, channel) in DAB_CHANNELS.withIndex()) {
+                _dab.update { it.copy(scanProgress = "Canal ${channel.name} (${index + 1}/${DAB_CHANNELS.size}) · ${found.size} stations") }
+                dab.select(channel, null)
+                val synced = withTimeoutOrNull(2_500) {
+                    _dab.first { it.status?.channel == channel.name && it.status.synced && it.status.ficQuality > 50 }
+                }
+                if (synced == null) continue
+                // Wait for every label, or give up after a few seconds with what is there.
+                withTimeoutOrNull(8_000) {
+                    _dab.first { st ->
+                        val e = st.status?.ensemble
+                        e != null && e.label != null && e.services.isNotEmpty() &&
+                            e.services.all { s -> s.label != "%04X".format(s.sid) }
+                    }
+                }
+                val e = _dab.value.status?.ensemble ?: continue
+                for (s in e.services.filter { it.dabPlus }) {
+                    found += DabStation(channel.name, e.label ?: channel.name, s.sid, s.label, e.subchannels[s.subchannelId]?.bitrateKbps ?: 0)
+                }
+            }
+            storage.saveDabStations(found)
+            _dab.update { it.copy(stations = found) }
+        } finally {
+            _dab.update { it.copy(scanning = false, scanProgress = null) }
+            dab.stop()
+            _dab.update { it.copy(status = null, connecting = false) }
+            updateNotification()
+        }
+    }
+
+    fun stopDab() {
+        scanJob?.cancel()
+        dab.stop()
+        _dab.update { it.copy(playing = null, scanning = false, scanProgress = null, connecting = false, status = null) }
+        updateNotification()
     }
 
     fun stopAll() {
         stopSdr()
+        stopDab()
         webPlayer.stop()
     }
 
     override fun onCleared() {
         receiver.stop()
+        dab.stop()
         webPlayer.release()
+        ListeningService.update(getApplication(), null)
+    }
+
+    private companion object {
+        const val SEEK_SETTLE_MS = 400L
+        const val SEEK_MARGIN_DB = 10f
     }
 }

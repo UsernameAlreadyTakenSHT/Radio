@@ -1,0 +1,84 @@
+package io.github.usernamealreadytakensht.radio
+
+import android.content.Context
+import io.github.usernamealreadytakensht.radio.dab.DabStation
+import io.github.usernamealreadytakensht.radio.sdr.SdrMode
+import io.github.usernamealreadytakensht.radio.web.Station
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A favourite of any source. */
+sealed class Favorite {
+    abstract val name: String
+    abstract val key: String
+
+    data class Web(val station: Station) : Favorite() {
+        override val name get() = station.name
+        override val key get() = "web:${station.uuid}"
+    }
+
+    data class Tuned(val mode: SdrMode, val frequencyHz: Long, override val name: String) : Favorite() {
+        override val key get() = "${mode.name}:$frequencyHz"
+    }
+
+    data class Dab(val station: DabStation) : Favorite() {
+        override val name get() = station.label
+        override val key get() = "dab:${station.channel}:${station.sid}"
+    }
+}
+
+/** Favourites and DAB+ scan results, kept in the app's preferences as JSON. */
+class Storage(context: Context) {
+    private val prefs = context.getSharedPreferences("radio", Context.MODE_PRIVATE)
+
+    fun loadFavorites(): List<Favorite> = runCatching {
+        val a = JSONArray(prefs.getString("favorites", "[]"))
+        (0 until a.length()).mapNotNull { parseFavorite(a.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun saveFavorites(list: List<Favorite>) {
+        val a = JSONArray()
+        list.forEach { a.put(favoriteJson(it)) }
+        prefs.edit().putString("favorites", a.toString()).apply()
+    }
+
+    fun loadDabStations(): List<DabStation> = runCatching {
+        val a = JSONArray(prefs.getString("dab", "[]"))
+        (0 until a.length()).map { dabStation(a.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun saveDabStations(list: List<DabStation>) {
+        val a = JSONArray()
+        list.forEach { a.put(dabJson(it)) }
+        prefs.edit().putString("dab", a.toString()).apply()
+    }
+
+    private fun dabJson(s: DabStation) = JSONObject()
+        .put("channel", s.channel).put("ensemble", s.ensemble).put("sid", s.sid)
+        .put("label", s.label).put("bitrate", s.bitrateKbps)
+
+    private fun dabStation(o: JSONObject) = DabStation(
+        o.getString("channel"), o.getString("ensemble"), o.getInt("sid"), o.getString("label"), o.optInt("bitrate"),
+    )
+
+    private fun favoriteJson(f: Favorite): JSONObject = when (f) {
+        is Favorite.Web -> JSONObject().put("type", "web")
+            .put("uuid", f.station.uuid).put("name", f.station.name).put("url", f.station.url)
+            .put("favicon", f.station.favicon ?: "").put("tags", f.station.tags)
+            .put("codec", f.station.codec).put("bitrate", f.station.bitrate)
+        is Favorite.Tuned -> JSONObject().put("type", f.mode.name).put("hz", f.frequencyHz).put("name", f.name)
+        is Favorite.Dab -> dabJson(f.station).put("type", "dab")
+    }
+
+    private fun parseFavorite(o: JSONObject): Favorite? = when (o.getString("type")) {
+        "web" -> Favorite.Web(
+            Station(
+                o.getString("uuid"), o.getString("name"), o.getString("url"),
+                o.optString("favicon").ifEmpty { null }, o.optString("tags"), o.optString("codec"), o.optInt("bitrate"),
+            ),
+        )
+        "FM", "AM" -> Favorite.Tuned(SdrMode.valueOf(o.getString("type")), o.getLong("hz"), o.getString("name"))
+        "dab" -> Favorite.Dab(dabStation(o))
+        else -> null
+    }
+}
