@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.6 — 2026-12-03
 
 ### Changed
 - **Settings**: five groups that open at a tap (RTL-SDR key, Webradio, FM, AM and DAB+, Alarm, Proxy), each showing what is set in one line when closed: the page no longer needs scrolling to be read.
