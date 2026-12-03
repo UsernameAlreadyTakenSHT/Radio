@@ -158,6 +158,21 @@ class DabTest {
         assertEquals("MP2 · 48 kHz · stereo", pipeline.audioDescription)
     }
 
+    /**
+     * At the edge of what can be synchronised on, a frame is found by its null symbol and
+     * then refused for its level: the demodulator must move on, not look at it for ever.
+     */
+    @Test(timeout = 240_000)
+    fun aSignalAtTheEdgeOfSyncDoesNotHangTheReceiver() {
+        var snr = -1.0
+        while (snr <= 5.0) {
+            val out = ByteArrayOutputStream()
+            DabTransmitter(0xF00F, "Ensemble Démo", services(), rxVariant = 0).writeU8(out, frames = 8, offsetHz = 800.0, snrDb = snr)
+            receive(out.toByteArray(), DabPipeline { _, _, _, _ -> })
+            snr += 0.25
+        }
+    }
+
     @Test
     fun decodesSyntheticEnsemble() {
         for (variant in SubchannelDecoder.DELAYS.indices) {

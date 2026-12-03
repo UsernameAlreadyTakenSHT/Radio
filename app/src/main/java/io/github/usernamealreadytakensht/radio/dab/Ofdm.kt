@@ -120,6 +120,8 @@ class OfdmDemodulator(private val onFrame: (ByteArray) -> Unit) {
     private fun loseSync() {
         frameStart = -1
         synced = false
+        // The next frame found starts with a clean record.
+        lostFrames = 0
     }
 
     private fun process() {
@@ -133,7 +135,14 @@ class OfdmDemodulator(private val onFrame: (ByteArray) -> Unit) {
                 }
             }
             if (frameStart + ModeI.T_F + 64 > len) return
+            val start = frameStart
             demodulateFrame()
+            if (frameStart < 0) {
+                // Sync lost on this frame: move past its null symbol. Left in the buffer, the
+                // same frame would be found and refused again, without end.
+                drop(start + ModeI.T_NULL)
+                continue
+            }
             val consumed = (frameStart - 256).coerceAtLeast(0)
             drop(consumed)
         }

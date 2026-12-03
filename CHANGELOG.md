@@ -13,6 +13,7 @@
 - **USB key**: the key is let go of after a DAB+ scan that ends by itself and after a reception error, not only after a stop. A station chosen during a scan is no longer stopped when the scan winds up.
 - **Alarm**: removing the alarm's station from the favourites left the system alarm set: the phone woke up to play nothing, the switch showed " off\
 - **Alarm**: it is set again right after an update of the app, which makes the system forget it, instead of waiting for the app to be opened.
+- **DAB+**: a frame found and then refused for its level was left in the buffer, where it could be found and refused again without end, the receiver no longer answering a stop. The demodulator now moves past it.
 
 ## v0.1.7 — 2026-12-03
 
