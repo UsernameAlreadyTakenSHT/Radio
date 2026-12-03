@@ -150,8 +150,12 @@ object WebProxy {
                 front = null
                 routeClients.values.toList().also { routeClients.clear() }
             }
-            for (call in under.toList()) call.cancel()
-            for (c in old) c.connectionPool.evictAll()
+            // Closing a socket is network work: not for the main thread, which the settings come from.
+            val calls = under.toList()
+            Thread({
+                for (call in calls) call.cancel()
+                for (c in old) c.connectionPool.evictAll()
+            }, "proxy-cut").start()
         }
 
     /** True when web traffic goes through the proxies of the settings. */
