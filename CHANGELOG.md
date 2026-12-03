@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.5 — 2026-12-03
 
 ### Added
 - **USB key**: the app drives the key plugged into the phone by itself; the "RTL-SDR driver" app is no longer needed. It embeds the RTL-SDR Blog version of librtlsdr (V3, V4, V4L and the other RTL2832U keys) and libusb. Android offers Radio when a key is plugged in. The driver app stays as a third source, "Driver app". Not tried on a real key yet.
