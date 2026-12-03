@@ -66,7 +66,8 @@ object Alarm {
 
 /**
  * Starts the station when the alarm fires, and sets the alarm again when the system has
- * forgotten it (restart) or when the clock changed (time set, another time zone).
+ * forgotten it (restart, update of the app) or when the clock changed (time set, another
+ * time zone).
  */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

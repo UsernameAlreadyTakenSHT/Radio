@@ -11,6 +11,8 @@
 - **Webradio**: other apps can still pause, resume and stop the playback (lock screen, headset, car), but no longer make the app play an address of their choosing.
 - **USB key and driver app**: a stop asked while the key was being opened (or the USB permission or the driver app waited for) was followed by the station starting anyway, with no notification and nothing to stop it; a web radio started meanwhile was cut. The pending start is now given up.
 - **USB key**: the key is let go of after a DAB+ scan that ends by itself and after a reception error, not only after a stop. A station chosen during a scan is no longer stopped when the scan winds up.
+- **Alarm**: removing the alarm's station from the favourites left the system alarm set: the phone woke up to play nothing, the switch showed " off\
+- **Alarm**: it is set again right after an update of the app, which makes the system forget it, instead of waiting for the app to be opened.
 
 ## v0.1.7 — 2026-12-03
 

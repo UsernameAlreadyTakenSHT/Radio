@@ -255,6 +255,7 @@ class RadioController private constructor(private val app: Application) {
             if (list.any { it.key == f.key }) list.filterNot { it.key == f.key } else list + f
         }
         storage.saveFavorites(list)
+        dropOrphanAlarm()
     }
 
     // ---- Alarm ----
@@ -277,6 +278,16 @@ class RadioController private constructor(private val app: Application) {
 
     /** After a restart or a change of the clock: the system alarm is set again. */
     fun rescheduleAlarm() = Alarm.schedule(app, _alarm.value)
+
+    /**
+     * The alarm's station is no longer a favourite: the alarm is turned off and forgets it.
+     * Left on, it would wake the phone to play nothing, with a switch that shows "off" and
+     * cannot turn it off, and would ring again the day the station is starred once more.
+     */
+    private fun dropOrphanAlarm() {
+        val key = _alarm.value.favoriteKey ?: return
+        if (_favorites.value.none { it is Favorite.Web && it.key == key }) setAlarm { it.copy(enabled = false, favoriteKey = null) }
+    }
 
     /** The alarm fires: its station starts, and the alarm is set for tomorrow or turned off. */
     fun ringAlarm() {
@@ -327,6 +338,7 @@ class RadioController private constructor(private val app: Application) {
     init {
         // The system forgets its alarms when the app is updated.
         rescheduleAlarm()
+        dropOrphanAlarm()
         // Before the first connection.
         WebProxy.config = _web.value.proxy
         WebCache.init(app.cacheDir)
