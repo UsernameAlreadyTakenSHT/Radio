@@ -90,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -400,6 +401,45 @@ internal fun SectionCard(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * A group of settings that opens at a tap. Closed, it shows [summary], what is set, in one
+ * line: the page is then a short list, with no scrolling.
+ */
+@Composable
+private fun SettingsGroup(title: String, summary: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Close $title" else "Open $title", onClick = onToggle)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (!open) {
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Icon(RadioIcons.ExpandMore, contentDescription = null, modifier = Modifier.rotate(if (open) 180f else 0f))
+        }
+        AnimatedVisibility(open) {
+            Column(
+                Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) { content() }
+        }
+    }
+}
+
 @Composable
 private fun WebTab(vm: RadioController) {
     val s by vm.web.collectAsStateWithLifecycle()
@@ -690,8 +730,8 @@ private fun ShortwaveEntry(onTune: (Long) -> Unit) {
 }
 
 @Composable
-private fun SourceCard(s: SdrState, vm: RadioController) {
-    SectionCard("Source") {
+private fun SourceSettings(s: SdrState, vm: RadioController) {
+    run {
         ChoiceGroup(
             SdrSource.entries,
             s.source,
@@ -768,7 +808,10 @@ private fun GainCard(s: SdrState, vm: RadioController) {
     }
 }
 
-/** What is set once for the hardware and the place: the key, its options, the region. */
+/**
+ * What is set once: the key, the web side, the proxies, the alarm, the broadcast options.
+ * Five groups, one open at a time; closed, the page fits on a screen.
+ */
 @Composable
 private fun SettingsTab(vm: RadioController) {
     val s by vm.sdr.collectAsStateWithLifecycle()
@@ -778,24 +821,45 @@ private fun SettingsTab(vm: RadioController) {
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
     }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { vm.refreshCacheSize() }
+
+    @Composable
+    fun Group(title: String, summary: String, content: @Composable () -> Unit) =
+        SettingsGroup(title, summary, open == title, { open = if (open == title) null else title }, content)
+
+    fun onOff(on: Boolean) = if (on) "on" else "off"
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SourceCard(s, vm)
-        SectionCard("Webradio") {
-            SwitchRow("Station logos", "Fetched from each station's own website", web.logos, vm::setLogos)
-            SwitchRow("Recent stations", "Keeps the last $RECENT_STATIONS stations listened to, on this phone", web.recent, vm::setRecent)
-            Text("Proxy", style = MaterialTheme.typography.titleSmall)
-            ChoiceGroup(ProxyType.entries, web.proxy.type, { it.label }, vm::setProxyType)
-            ProxyLists(web.proxy, vm)
+        Group(
+            "RTL-SDR key",
+            when (s.source) {
+                SdrSource.LOCAL -> "USB key on this phone"
+                SdrSource.DRIVER -> "Through the driver app"
+                SdrSource.NETWORK -> "Network · ${s.host}:${s.port}"
+            } + (if (s.biasTee) " · Bias-T" else "") + (if (s.ppm != 0) String.format(Locale.US, " · %+d ppm", s.ppm) else ""),
+        ) {
+            SourceSettings(s, vm)
+            SwitchRow("Direct sampling", "For AM and shortwave on a V3 key; not needed on V4/V4L", s.directSampling, vm::setDirectSampling)
+            Text(String.format(Locale.US, "Frequency correction: %+d ppm", s.ppm))
+            Slider(
+                value = s.ppm.toFloat(),
+                onValueChange = { vm.setPpm(it.roundToInt()) },
+                valueRange = -100f..100f,
+            )
             Text(
-                "For the station directory, the streams and the logos. The RTL-SDR key is always reached directly. " +
-                    "No user name or password. When a proxy does not answer, the next one is tried.",
+                "For a key that receives a little off frequency. Leave 0 for an RTL-SDR Blog V3 or V4, " +
+                    "whose crystal is accurate.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            LaunchedEffect(Unit) { vm.refreshCacheSize() }
+        }
+        Group("Webradio", "Logos ${onOff(web.logos)} · recent ${onOff(web.recent)} · cache ${formatSize(web.cacheBytes)}") {
+            SwitchRow("Station logos", "Fetched from each station's own website", web.logos, vm::setLogos)
+            SwitchRow("Recent stations", "Keeps the last $RECENT_STATIONS stations listened to, on this phone", web.recent, vm::setRecent)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Cache")
@@ -809,45 +873,43 @@ private fun SettingsTab(vm: RadioController) {
                 OutlinedButton(onClick = vm::clearCache, enabled = web.cacheBytes > 0) { Text("Clear") }
             }
         }
-        AlarmCard(vm)
-        SectionCard("DAB+") {
-            SwitchRow("Slideshow", "Pictures sent by the station: cover, logo, programme", dab.slideshow, vm::setSlideshow)
-        }
-        SectionCard("FM") {
-            SwitchRow("RDS", "Station name, category and text, when the station sends them", s.rds, vm::setRds)
-        }
-        SectionCard("Shortwave") {
-            SwitchRow("Direct sampling", "V3 key only; not needed on V4/V4L", s.directSampling, vm::setDirectSampling)
-        }
-        SectionCard("Frequency correction") {
-            Text(String.format(Locale.US, "%+d ppm", s.ppm))
-            Slider(
-                value = s.ppm.toFloat(),
-                onValueChange = { vm.setPpm(it.roundToInt()) },
-                valueRange = -100f..100f,
-            )
+        Group(
+            "Proxy",
+            if (web.proxy.type == ProxyType.NONE) {
+                "None"
+            } else {
+                val count = web.proxy.routes().count { it.type() != java.net.Proxy.Type.DIRECT }
+                "${web.proxy.type.label} first · $count set" + if (web.proxy.direct) " · then without" else ""
+            },
+        ) {
+            ChoiceGroup(ProxyType.entries, web.proxy.type, { it.label }, vm::setProxyType)
+            ProxyLists(web.proxy, vm)
             Text(
-                "For a key that receives a little off frequency. Leave 0 for an RTL-SDR Blog V3 or V4, " +
-                    "whose crystal is accurate.",
+                "For the station directory, the streams and the logos. The RTL-SDR key is always reached directly. " +
+                    "No user name or password. When a proxy does not answer, the next one is tried.",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        SectionCard("Region") {
+        Group("Alarm", alarmSummary(vm)) { AlarmSettings(vm) }
+        Group("FM, AM and DAB+", "RDS ${onOff(s.rds)} · slideshow ${onOff(dab.slideshow)} · region ${s.region.label}") {
+            SwitchRow("RDS", "FM: station name, category and text, when the station sends them", s.rds, vm::setRds)
+            SwitchRow("Slideshow", "DAB+: pictures sent by the station (cover, logo, programme)", dab.slideshow, vm::setSlideshow)
+            Text("Region", style = MaterialTheme.typography.titleSmall)
             ChoiceGroup(RegionChoice.entries, s.region, { it.label }, vm::setRegion)
             Text(
                 "Medium-wave steps and FM de-emphasis: 9 kHz and 50 µs, or 10 kHz and 75 µs in the Americas. " +
                     "Auto follows the phone's country.",
                 style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        SectionCard("About") {
-            Text("Radio $version")
-            Text(
-                "GPL-3.0-or-later · github.com/UsernameAlreadyTakenSHT/Radio",
-                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Text(
+            "Radio $version · GPL-3.0-or-later\ngithub.com/UsernameAlreadyTakenSHT/Radio",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
     }
 }
 

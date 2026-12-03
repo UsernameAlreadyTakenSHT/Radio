@@ -44,9 +44,18 @@ private fun nextRing(alarm: AlarmConfig): String {
     return (if (day == today) "today" else "tomorrow") + " at " + DateFormat.getTimeFormat(context).format(Date(at))
 }
 
+/** The alarm in one line, for the closed Settings group. */
+@Composable
+internal fun alarmSummary(vm: RadioController): String {
+    val alarm by vm.alarm.collectAsStateWithLifecycle()
+    val choices by vm.alarmChoices.collectAsStateWithLifecycle()
+    val station = choices.firstOrNull { it.key == alarm.favoriteKey }
+    return if (alarm.enabled && station != null) "${station.name} ${nextRing(alarm)}" else "Off"
+}
+
 /** The alarm in Settings: on or off, the time, the station, every day or once. */
 @Composable
-internal fun AlarmCard(vm: RadioController) {
+internal fun AlarmSettings(vm: RadioController) {
     val alarm by vm.alarm.collectAsStateWithLifecycle()
     val choices by vm.alarmChoices.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -54,7 +63,7 @@ internal fun AlarmCard(vm: RadioController) {
     var pickTime by remember { mutableStateOf(false) }
     var pickStation by remember { mutableStateOf(false) }
 
-    SectionCard("Alarm") {
+    run {
         SwitchRow(
             "Wake up with a station",
             when {
