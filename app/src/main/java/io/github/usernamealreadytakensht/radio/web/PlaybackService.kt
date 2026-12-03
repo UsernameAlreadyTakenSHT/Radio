@@ -1,6 +1,9 @@
 package io.github.usernamealreadytakensht.radio.web
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import io.github.usernamealreadytakensht.radio.Storage
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.annotation.OptIn
+import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -17,6 +21,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import io.github.usernamealreadytakensht.radio.ui.Logos
+import java.io.IOException
+import java.util.concurrent.Executors
 
 /** Plays webradio in the background, with the media notification and lock-screen controls. */
 @OptIn(UnstableApi::class)
@@ -84,7 +93,32 @@ class PlaybackService : MediaSessionService() {
                 retries = 0
             }
         })
-        session = MediaSession.Builder(this, player).build()
+        session = MediaSession.Builder(this, player).setBitmapLoader(artwork).build()
+    }
+
+    /**
+     * The station's logo for the notification and the lock screen. Left to itself, the media
+     * session fetches it with Android's own HTTP stack: around the proxies, and whatever the
+     * "Station logos" switch says. Here it comes from [Logos], or not at all.
+     */
+    private val artwork = object : BitmapLoader {
+        private val worker = Executors.newSingleThreadExecutor()
+        private val storage by lazy { Storage(this@PlaybackService) }
+
+        private fun later(make: () -> Bitmap?): ListenableFuture<Bitmap> {
+            val future = SettableFuture.create<Bitmap>()
+            worker.execute {
+                val bitmap = runCatching(make).getOrNull()
+                if (bitmap != null) future.set(bitmap) else future.setException(IOException("no picture"))
+            }
+            return future
+        }
+
+        override fun supportsMimeType(mimeType: String) = true
+
+        override fun decodeBitmap(data: ByteArray) = later { BitmapFactory.decodeByteArray(data, 0, data.size) }
+
+        override fun loadBitmap(uri: Uri) = later { if (storage.logos) Logos.bitmap(uri.toString()) else null }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session

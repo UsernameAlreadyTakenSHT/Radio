@@ -41,6 +41,15 @@ object Logos {
         return image
     }
 
+    /**
+     * The logo as a plain bitmap, for the playback notification: from the device or the
+     * station's site, through the proxies like everything else. Blocks; null without a logo.
+     */
+    fun bitmap(url: String): Bitmap? {
+        if (url in failed) return null
+        return saved(url) ?: runCatching { fetch(url) }.getOrNull()?.also { save(url, it) }
+    }
+
     /** Forgets the logos held in memory, when the cache is cleared. */
     fun forget() {
         cache.evictAll()
