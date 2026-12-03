@@ -577,6 +577,18 @@ class RadioController private constructor(private val app: Application) {
         }
     }
 
+    /**
+     * Gives up a start that waits for the key to open, for the USB permission or for the
+     * driver app: a stop asked meanwhile must not be followed by the station starting anyway,
+     * with nothing on screen to stop it.
+     */
+    private fun cancelPendingStart() {
+        keyJob?.cancel()
+        pendingStart = null
+        pendingFail = null
+        _driverRequest.value = false
+    }
+
     /** Gets an rtl_tcp server (opening the key on this phone, or starting the driver app), then runs [start]. */
     private fun withServer(start: (host: String, port: Int) -> Unit, fail: (String) -> Unit) {
         val s = _sdr.value
@@ -590,10 +602,13 @@ class RadioController private constructor(private val app: Application) {
                 try {
                     val port = UsbKey.open(app)
                     start(UsbKey.HOST, port)
-                } catch (e: UsbKeyException) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Android's own refusals too: a key unplugged just as it is opened.
                     stopSdr()
                     stopDab()
-                    fail(e.message ?: "Could not open the key")
+                    fail((e as? UsbKeyException)?.message ?: "Could not open the key")
                 }
             }
         } else if (s.source == SdrSource.NETWORK) {
@@ -675,6 +690,8 @@ class RadioController private constructor(private val app: Application) {
         override fun onStopped(error: String?) {
             _sdr.update { it.copy(activeMode = null, connecting = false, signalDb = null, rdsInfo = null, error = error) }
             updateNotification()
+            // Stopped by itself, on an error: the key is let go of all the same.
+            scope.launch { releaseKeyLater() }
         }
     })
 
@@ -777,6 +794,7 @@ class RadioController private constructor(private val app: Application) {
     }
 
     fun stopSdr() {
+        cancelPendingStart()
         seekJob?.cancel()
         fmScanJob?.cancel()
         receiver.stop()
@@ -975,6 +993,7 @@ class RadioController private constructor(private val app: Application) {
             scanJob?.cancel()
             _dab.update { it.copy(playing = null, connecting = false, status = null, picture = null, error = error).scanEnded() }
             updateNotification()
+            scope.launch { releaseKeyLater() }
         }
     })
 
@@ -1098,13 +1117,18 @@ class RadioController private constructor(private val app: Application) {
                 }
             }
             _dab.update { it.scanEnded() }
-            dab.stop()
-            _dab.update { it.copy(status = null, connecting = false) }
+            // Unless a station was chosen meanwhile: the receiver is then playing it.
+            if (_dab.value.playing == null) {
+                dab.stop()
+                releaseKeyLater()
+                _dab.update { it.copy(status = null, connecting = false) }
+            }
             updateNotification()
         }
     }
 
     fun stopDab() {
+        cancelPendingStart()
         scanJob?.cancel()
         dab.stop()
         releaseKeyLater()

@@ -9,6 +9,8 @@
 - **Proxy**: the station's logo in the playback notification was fetched by the media session with Android's own HTTP stack: directly, around the proxy, and even with "Station logos" off. It now comes the same way as the logos of the list. Versions 0.1.3 to 0.1.7 are affected.
 - **Webradio**: only http and https stream addresses are played. A station of the directory, or a playlist, could name a udp, file or content address, which the player opened: a name looked up around the proxy, or a file of the phone read. DASH, SmoothStreaming and RTSP addresses, which crashed the player, are refused too.
 - **Webradio**: other apps can still pause, resume and stop the playback (lock screen, headset, car), but no longer make the app play an address of their choosing.
+- **USB key and driver app**: a stop asked while the key was being opened (or the USB permission or the driver app waited for) was followed by the station starting anyway, with no notification and nothing to stop it; a web radio started meanwhile was cut. The pending start is now given up.
+- **USB key**: the key is let go of after a DAB+ scan that ends by itself and after a reception error, not only after a stop. A station chosen during a scan is no longer stopped when the scan winds up.
 
 ## v0.1.7 — 2026-12-03
 
