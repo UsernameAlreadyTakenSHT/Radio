@@ -5,8 +5,12 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import java.nio.ByteBuffer
 
-/** Decodes DAB+ access units with the platform AAC decoder and plays them. */
-class AacPlayer(val config: AacConfig) {
+/**
+ * Decodes DAB+ access units with the platform AAC decoder and plays them. With [drc], the
+ * decoder evens out loud and quiet passages as the station's data asks, which is Android's
+ * usual way; without, the sound keeps its full dynamic range.
+ */
+class AacPlayer(val config: AacConfig, val drc: Boolean = true) {
     private val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
     private val info = MediaCodec.BufferInfo()
     private var track: AudioTrack? = null
@@ -20,6 +24,11 @@ class AacPlayer(val config: AacConfig) {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, config.outputRate, config.outputChannels)
         format.setByteBuffer("csd-0", ByteBuffer.wrap(config.audioSpecificConfig()))
         format.setInteger(MediaFormat.KEY_IS_ADTS, 0)
+        if (!drc) {
+            format.setInteger(MediaFormat.KEY_AAC_DRC_ATTENUATION_FACTOR, 0)
+            format.setInteger(MediaFormat.KEY_AAC_DRC_BOOST_FACTOR, 0)
+            format.setInteger(MediaFormat.KEY_AAC_DRC_HEAVY_COMPRESSION, 0)
+        }
         codec.configure(format, null, null, 0)
         codec.start()
     }

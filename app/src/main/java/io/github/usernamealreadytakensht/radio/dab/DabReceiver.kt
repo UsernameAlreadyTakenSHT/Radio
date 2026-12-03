@@ -40,6 +40,7 @@ class DabReceiver(private val listener: Listener) {
 
     private class Session(
         val host: String, val port: Int, target: Target, gain: Gain, val biasTee: Boolean, ppm: Int, slideshow: Boolean,
+        @Volatile var drc: Boolean,
     ) {
         @Volatile var active = true
         @Volatile var client: RtlTcpClient? = null
@@ -56,9 +57,9 @@ class DabReceiver(private val listener: Listener) {
 
     val running get() = session != null
 
-    fun start(host: String, port: Int, channel: DabChannel, sid: Int?, gain: Gain, biasTee: Boolean, ppm: Int, slideshow: Boolean) {
+    fun start(host: String, port: Int, channel: DabChannel, sid: Int?, gain: Gain, biasTee: Boolean, ppm: Int, slideshow: Boolean, drc: Boolean = true) {
         stop()
-        val s = Session(host, port, Target(channel, sid), gain, biasTee, ppm, slideshow)
+        val s = Session(host, port, Target(channel, sid), gain, biasTee, ppm, slideshow, drc)
         session = s
         Thread({ run(s) }, "dab").apply {
             priority = Thread.MAX_PRIORITY
@@ -78,6 +79,11 @@ class DabReceiver(private val listener: Listener) {
     /** Correction of the key's crystal, in parts per million. */
     fun setPpm(ppm: Int) {
         session?.pendingPpm?.set(ppm)
+    }
+
+    /** Whether DAB+ audio is evened out as the station asks; takes effect at once. */
+    fun setDrc(on: Boolean) {
+        session?.drc = on
     }
 
     /** Whether the stations' pictures are received. */
@@ -122,7 +128,8 @@ class DabReceiver(private val listener: Listener) {
                     p.write(samples, count)
                 }) { cfg, buf, off, len ->
                     val now = SystemClock.elapsedRealtime()
-                    var p = player?.takeIf { it.config == cfg }
+                    // Another station, or the dynamic range option changed: another decoder.
+                    var p = player?.takeIf { it.config == cfg && it.drc == s.drc }
                     // A decoder that failed is replaced, once a second at most.
                     if (p != null && p.failed) {
                         if (now - playerStarted < 1000) return@DabPipeline
@@ -132,7 +139,7 @@ class DabReceiver(private val listener: Listener) {
                         player?.release()
                         player = null
                         playerStarted = now
-                        p = AacPlayer(cfg).also { player = it }
+                        p = AacPlayer(cfg, s.drc).also { player = it }
                     }
                     p.decode(buf, off, len)
                 }

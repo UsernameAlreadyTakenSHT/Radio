@@ -112,6 +112,7 @@ import io.github.usernamealreadytakensht.radio.RadioController
 import io.github.usernamealreadytakensht.radio.Region
 import io.github.usernamealreadytakensht.radio.RegionChoice
 import io.github.usernamealreadytakensht.radio.SdrSource
+import io.github.usernamealreadytakensht.radio.SeekSensitivity
 import io.github.usernamealreadytakensht.radio.SdrState
 import io.github.usernamealreadytakensht.radio.countryName
 import io.github.usernamealreadytakensht.radio.dialBand
@@ -874,8 +875,25 @@ private fun SettingsTab(vm: RadioController) {
             }
         }
         Group("DAB+, FM and AM", "Slideshow ${onOff(dab.slideshow)} · RDS ${onOff(s.rds)} · region ${s.region.label}") {
-            SwitchRow("Slideshow", "DAB+: pictures sent by the station (cover, logo, programme)", dab.slideshow, vm::setSlideshow)
-            SwitchRow("RDS", "FM: station name, category and text, when the station sends them", s.rds, vm::setRds)
+            Text("DAB+", style = MaterialTheme.typography.titleSmall)
+            SwitchRow("Slideshow", "Pictures sent by the station: cover, logo, programme", dab.slideshow, vm::setSlideshow)
+            SwitchRow(
+                "Dynamic range compression",
+                "Evens out loud and quiet passages, when the station sends the data; off for the full dynamics",
+                dab.drc,
+                vm::setDabDrc,
+            )
+            SwitchRow("Reception details", "The line of figures under the station: channel, signal, quality", dab.details, vm::setDabDetails)
+            Text("FM", style = MaterialTheme.typography.titleSmall)
+            SwitchRow("RDS", "Station name, category and text, when the station sends them", s.rds, vm::setRds)
+            SwitchRow("Mono", "Less hiss on a weak station, at the cost of stereo", s.fmMono, vm::setFmMono)
+            Text("Search stops on", style = MaterialTheme.typography.titleSmall)
+            ChoiceGroup(SeekSensitivity.entries, s.seek, { it.label }, vm::setSeekSensitivity)
+            Text(
+                "For the seek buttons in FM and AM and for the FM scan: every station that stands out a little, or only the strong ones.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text("Region", style = MaterialTheme.typography.titleSmall)
             ChoiceGroup(RegionChoice.entries, s.region, { it.label }, vm::setRegion)
             Text(
@@ -946,7 +964,8 @@ private fun DabTab(vm: RadioController) {
                             LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                         }
                     }
-                    DabStatusLine(d)
+                    // Hidden by choice, it still comes back to say that the signal is gone.
+                    if (d.details || d.status?.synced == false) DabStatusLine(d)
                     val picture = d.picture
                     if (picture != null && d.playing != null) {
                         val image = remember(picture) { picture.asImageBitmap() }

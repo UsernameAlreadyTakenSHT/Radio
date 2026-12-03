@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- **FM**: a Mono switch, for less hiss on a weak station.
+- **FM and AM**: which stations the seek and the FM scan stop on: all, normal, or the strong ones only.
+- **DAB+**: dynamic range compression can be turned off, for the full dynamics. On, as before, the decoder evens out loud and quiet passages when the station sends the data.
+- **DAB+**: the line of reception figures under the station can be hidden; it comes back when the signal is lost.
+
 ### Changed
 - **Settings**: the group is named "DAB+, FM and AM", as the tabs are ordered, and the DAB+ slideshow comes before the FM RDS.
 

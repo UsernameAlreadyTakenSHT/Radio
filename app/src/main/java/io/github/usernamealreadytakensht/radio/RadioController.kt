@@ -103,6 +103,16 @@ data class WebState(
         ).count { it }
 }
 
+/**
+ * How much a frequency must stand out of the noise for the search to stop on it: [seekDb]
+ * for the seek, [scanDb] for the FM scan, which compares each frequency with its neighbours.
+ */
+enum class SeekSensitivity(val label: String, val seekDb: Float, val scanDb: Float) {
+    ALL("All", 6f, 5f),
+    NORMAL("Normal", 10f, 8f),
+    STRONG("Strong only", 16f, 14f),
+}
+
 /** [LOCAL]: the key on this phone, driven by the app; [DRIVER]: through the "RTL-SDR driver" app; [NETWORK]: an rtl_tcp server. */
 enum class SdrSource { LOCAL, DRIVER, NETWORK }
 
@@ -134,6 +144,10 @@ data class SdrState(
     val ppm: Int = 0,
     /** Read the station name and text in FM. */
     val rds: Boolean = true,
+    /** FM stays mono, even on a stereo station. */
+    val fmMono: Boolean = false,
+    /** Which stations the seek and the FM scan stop on. */
+    val seek: SeekSensitivity = SeekSensitivity.NORMAL,
     /** What RDS says about the FM station being received. */
     val rdsInfo: RdsInfo? = null,
     /** Frequency [signalDb] was measured on. */
@@ -168,6 +182,10 @@ data class DabState(
     val error: String? = null,
     /** Whether the stations' pictures (slideshow) are received. */
     val slideshow: Boolean = true,
+    /** Whether DAB+ audio is evened out as the station asks. */
+    val drc: Boolean = true,
+    /** Whether the line of reception figures shows under the station. */
+    val details: Boolean = true,
     /** The last picture the station playing sent, decoded. */
     val picture: Bitmap? = null,
 ) {
@@ -672,6 +690,17 @@ class RadioController private constructor(private val app: Application) {
         dab.setPpm(ppm)
     }
 
+    fun setFmMono(on: Boolean) {
+        _sdr.update { it.copy(fmMono = on) }
+        saveSettings()
+        receiver.setMono(on)
+    }
+
+    fun setSeekSensitivity(seek: SeekSensitivity) {
+        _sdr.update { it.copy(seek = seek) }
+        saveSettings()
+    }
+
     fun setRds(on: Boolean) {
         _sdr.update { it.copy(rds = on, rdsInfo = null) }
         saveSettings()
@@ -710,7 +739,7 @@ class RadioController private constructor(private val app: Application) {
         val s = _sdr.updateAndGet {
             it.copy(activeMode = mode, connecting = true, tuner = null, signalDb = null, stereo = false, rdsInfo = null, error = null)
         }
-        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee, s.rds, s.ppm)
+        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee, s.rds, s.ppm, s.fmMono)
         updateNotification()
     }
 
@@ -814,7 +843,7 @@ class RadioController private constructor(private val app: Application) {
                     _sdr.update { it.copy(scanProgress = formatFrequency(mode, hz), scanFraction = 0.7f * k / steps) }
                     levels[k] = levelAt(mode, hz) ?: return@launch
                 }
-                val found = bandPeaks(levels, FM_SCAN_MARGIN_DB).map { FM_MIN_HZ + it * FM_STEP_HZ }
+                val found = bandPeaks(levels, _sdr.value.seek.scanDb).map { FM_MIN_HZ + it * FM_STEP_HZ }
 
                 // RDS takes a second or two to spell a name; stations without it cost the full wait.
                 val stations = ArrayList<FmStation>()
@@ -873,7 +902,7 @@ class RadioController private constructor(private val app: Application) {
                 repeat(((max - min) / step).toInt()) {
                     f = next(f)
                     val level = levelAt(f) ?: return@launch
-                    if (it >= 2 && level > floor + SEEK_MARGIN_DB) {
+                    if (it >= 2 && level > floor + _sdr.value.seek.seekDb) {
                         var best = f
                         var bestLevel = level
                         var probe = f
@@ -897,7 +926,7 @@ class RadioController private constructor(private val app: Application) {
 
     // ---- DAB+ ----
 
-    private val _dab = MutableStateFlow(DabState(stations = storage.loadDabStations(), slideshow = storage.slideshow))
+    private val _dab = MutableStateFlow(DabState(stations = storage.loadDabStations(), slideshow = storage.slideshow, drc = storage.dabDrc, details = storage.dabDetails))
     val dabState = _dab.asStateFlow()
 
     private val dab = DabReceiver(object : DabReceiver.Listener {
@@ -933,6 +962,17 @@ class RadioController private constructor(private val app: Application) {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }.getOrNull()
 
+    fun setDabDrc(on: Boolean) {
+        storage.dabDrc = on
+        _dab.update { it.copy(drc = on) }
+        dab.setDrc(on)
+    }
+
+    fun setDabDetails(on: Boolean) {
+        storage.dabDetails = on
+        _dab.update { it.copy(details = on) }
+    }
+
     fun setSlideshow(on: Boolean) {
         storage.slideshow = on
         _dab.update { it.copy(slideshow = on, picture = if (on) it.picture else null) }
@@ -945,7 +985,7 @@ class RadioController private constructor(private val app: Application) {
             webPlayer.stop()
             stopSdr()
             val s = _sdr.value
-            dab.start(host, port, channel, sid, s.gain, s.biasTee, s.ppm, _dab.value.slideshow)
+            dab.start(host, port, channel, sid, s.gain, s.biasTee, s.ppm, _dab.value.slideshow, _dab.value.drc)
             then?.invoke()
             updateNotification()
         }) { error ->
@@ -1061,9 +1101,7 @@ class RadioController private constructor(private val app: Application) {
             instance ?: RadioController(context.applicationContext as Application).also { instance = it }
         }
 
-        private const val FM_SCAN_MARGIN_DB = 8f
         private const val FM_NAME_WAIT_MS = 2_500L
-        private const val SEEK_MARGIN_DB = 10f
 
         /** Steps tried past the first that stands out, looking for the strongest. */
         private const val SEEK_PEAK_STEPS = 3

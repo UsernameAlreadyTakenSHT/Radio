@@ -63,6 +63,8 @@ class Storage(context: Context) {
                 ?.let { name -> AmBandwidth.entries.firstOrNull { it.name == name } } ?: d.amBandwidth,
             biasTee = prefs.getBoolean("biasTee", d.biasTee),
             rds = prefs.getBoolean("rds", d.rds),
+            fmMono = prefs.getBoolean("fmMono", d.fmMono),
+            seek = prefs.getString("seek", null)?.let { name -> SeekSensitivity.entries.firstOrNull { it.name == name } } ?: d.seek,
             ppm = prefs.getInt("ppm", d.ppm),
             region = prefs.getString("region", null)
                 ?.let { name -> RegionChoice.entries.firstOrNull { it.name == name } } ?: d.region,
@@ -76,6 +78,7 @@ class Storage(context: Context) {
             .putBoolean("autoGain", s.autoGain).putFloat("gainDb", s.gainDb)
             .putBoolean("directSampling", s.directSampling).putString("amBandwidth", s.amBandwidth.name)
             .putBoolean("biasTee", s.biasTee).putString("region", s.region.name).putBoolean("rds", s.rds).putInt("ppm", s.ppm)
+            .putBoolean("fmMono", s.fmMono).putString("seek", s.seek.name)
             .apply()
     }
 
@@ -113,6 +116,16 @@ class Storage(context: Context) {
         list.forEach { a.put(favoriteJson(Favorite.Web(it))) }
         prefs.edit().putString("recentStations", a.toString()).apply()
     }
+
+    /** Whether DAB+ audio is evened out as the station asks (dynamic range compression). */
+    var dabDrc: Boolean
+        get() = prefs.getBoolean("dabDrc", true)
+        set(value) = prefs.edit().putBoolean("dabDrc", value).apply()
+
+    /** Whether the line of reception figures shows under the DAB+ station. */
+    var dabDetails: Boolean
+        get() = prefs.getBoolean("dabDetails", true)
+        set(value) = prefs.edit().putBoolean("dabDetails", value).apply()
 
     /** Whether the pictures DAB+ stations send are received and shown. */
     var slideshow: Boolean

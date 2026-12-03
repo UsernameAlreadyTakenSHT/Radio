@@ -72,7 +72,10 @@ class PilotPll(private val sampleRate: Double) {
  * when the pilot is there, the 38 kHz L−R subcarrier are filtered to 15 kHz, brought to 48 kHz
  * and de-emphasized. RDS is decoded from the same multiplex, around 57 kHz.
  */
-class FmChain(private val allowStereo: Boolean = true, deEmphasis: Double = 50e-6) : DemodChain {
+class FmChain(allowStereo: Boolean = true, deEmphasis: Double = 50e-6) : DemodChain {
+    /** False keeps the sound mono whatever the station sends: less hiss on a weak one. */
+    @Volatile var allowStereo = allowStereo
+
     private val channel = ComplexDecimator(lowpassTaps(72, 140e3, IQ_RATE.toDouble()), 4)
     private val demod = FmDemodulator(288e3, 75e3)
     private val audioTaps = lowpassTaps(301, 16e3, 288e3)

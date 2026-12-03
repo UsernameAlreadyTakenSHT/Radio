@@ -42,6 +42,7 @@ class SdrReceiver(private val listener: Listener) {
         frequencyHz: Long,
         gain: Gain,
         ppm: Int,
+        @Volatile var mono: Boolean,
     ) {
         @Volatile var active = true
         @Volatile var muted = false
@@ -69,9 +70,10 @@ class SdrReceiver(private val listener: Listener) {
         biasTee: Boolean,
         rds: Boolean,
         ppm: Int,
+        mono: Boolean = false,
     ) {
         stop()
-        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain, ppm)
+        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain, ppm, mono)
         session = s
         Thread({ run(s) }, "sdr-$mode").apply {
             priority = Thread.MAX_PRIORITY
@@ -95,6 +97,11 @@ class SdrReceiver(private val listener: Listener) {
     /** Turns the reading of the station name and text on or off (FM). */
     fun setRds(on: Boolean) {
         session?.rds = on
+    }
+
+    /** Keeps FM mono, stereo station or not. */
+    fun setMono(on: Boolean) {
+        session?.mono = on
     }
 
     /** Correction of the key's crystal, in parts per million. */
@@ -155,6 +162,7 @@ class SdrReceiver(private val listener: Listener) {
                         lastReport = SystemClock.elapsedRealtime() - REPORT_MS + 150
                     }
                     fm?.rdsEnabled = s.rds
+                    fm?.allowStereo = !s.mono
                     s.pendingGain.getAndSet(null)?.let { g ->
                         c.setManualGain(g.tenthsDb != null)
                         g.tenthsDb?.let(c::setGain)
