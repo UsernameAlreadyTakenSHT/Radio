@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Proxy**: an address whose host name holds an underscore, or starts or ends with a hyphen, was connected to directly, around the proxy: each route now has its own HTTP client with the proxy written in it. Versions 0.1.5 to 0.1.7 are affected.
+- **Proxy**: changing the proxy settings cuts the connections under way, so that a stream already playing connects again the new way instead of keeping its old route; an address being typed is applied once the typing stops.
+- **Proxy**: with the direct connection allowed, a network that dropped for a moment made every proxy count as down, and the stream came back without a proxy. Proxies are no longer blamed when the direct route fails too.
+
 ## v0.1.7 — 2026-12-03
 
 ### Added

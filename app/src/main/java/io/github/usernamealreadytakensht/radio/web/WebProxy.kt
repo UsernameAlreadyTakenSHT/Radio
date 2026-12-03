@@ -2,17 +2,17 @@ package io.github.usernamealreadytakensht.radio.web
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.Call
 import okhttp3.ConnectionPool
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.net.ProxySelector
 import java.net.Socket
-import java.net.SocketAddress
-import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 enum class ProxyType(val label: String, val defaultPort: Int) {
@@ -131,6 +131,11 @@ data class ProxyUse(val label: String, val rank: Int, val direct: Boolean) {
  * not is kept. Without [ProxyConfig.direct], nothing ever connects without a proxy: Android's
  * own HTTP stack would, silently, which is why it is not used. The connection to an rtl_tcp
  * server is a plain socket and stays direct.
+ *
+ * Each route has its own HTTP client, with the proxy written in it rather than chosen by a
+ * ProxySelector: OkHttp does not ask a selector for an address whose host name java.net.URI
+ * cannot read (an underscore is enough) and connects directly instead. A client of its own
+ * also means a connection of its own: none made through one route is reused for another.
  */
 object WebProxy {
     @Volatile var config = ProxyConfig()
@@ -139,8 +144,14 @@ object WebProxy {
             field = value
             health.reset()
             _use.value = null
-            // Connections made the old way are not handed to the new settings.
-            synchronized(this) { client = null }
+            // Nothing made the old way goes on: what is under way is cut (a stream that plays
+            // connects again, the new way) and no connection is kept.
+            val old = synchronized(this) {
+                front = null
+                routeClients.values.toList().also { routeClients.clear() }
+            }
+            for (call in under.toList()) call.cancel()
+            for (c in old) c.connectionPool.evictAll()
         }
 
     /** True when web traffic goes through the proxies of the settings. */
@@ -153,29 +164,6 @@ object WebProxy {
     /** The route of the last connection, null before the first one or without proxies. */
     val use = _use.asStateFlow()
 
-    /** The proxy the connection being made on this thread must take. */
-    private val forced = ThreadLocal<Proxy?>()
-
-    internal val selector = object : ProxySelector() {
-        override fun select(uri: URI?): List<Proxy> {
-            val current = config
-            if (current.type == ProxyType.NONE) return system?.select(uri) ?: listOf(Proxy.NO_PROXY)
-            // Never an empty list, which would mean "no proxy" to the HTTP client.
-            val proxy = forced.get() ?: health.order(current.routes()).firstOrNull() ?: BLOCKED
-            return listOf(proxy)
-        }
-
-        override fun connectFailed(uri: URI?, address: SocketAddress?, failure: IOException?) {
-            if (!active) system?.connectFailed(uri, address, failure)
-        }
-    }
-
-    /** The phone's own choice of proxy (a Wi-Fi network's, for instance), used without ours. */
-    private val system: ProxySelector? = ProxySelector.getDefault()
-
-    /** A proxy on a port nothing listens on: where a connection goes when no route is allowed. */
-    private val BLOCKED = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("127.0.0.1", 1))
-
     /** Whether something listens at the proxy's own address: tells a proxy that is down from a site that is. */
     internal var probe: (Proxy) -> Boolean = { proxy ->
         val address = proxy.address() as InetSocketAddress
@@ -184,23 +172,79 @@ object WebProxy {
         }.isSuccess
     }
 
+    /** The calls made on the routes and not over yet, a stream being played among them. */
+    private val under: MutableSet<Call> = ConcurrentHashMap.newKeySet()
+
+    private val ended = object : EventListener() {
+        override fun callEnd(call: Call) {
+            under -= call
+        }
+
+        override fun callFailed(call: Call, ioe: IOException) {
+            under -= call
+        }
+    }
+
+    /** Cancelling a call of [client] cancels what it started on a route. */
+    private val cancelled = object : EventListener() {
+        override fun canceled(call: Call) {
+            for (c in under.toList()) if (c.request().tag(Call::class.java) === call) c.cancel()
+        }
+    }
+
+    private var front: OkHttpClient? = null
+    private val routeClients = HashMap<Proxy?, OkHttpClient>()
+
+    /** The client that connects through [proxy] and nothing else; null for the phone's own choice, without proxies of ours. */
+    @Synchronized
+    private fun routeClient(proxy: Proxy?): OkHttpClient = routeClients.getOrPut(proxy) {
+        OkHttpClient.Builder()
+            .apply { if (proxy != null) proxy(proxy) }
+            .connectionPool(ConnectionPool())
+            .eventListener(ended)
+            .connectTimeout(CONNECT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(READ_MS.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    /** Sends the request of [chain] through [proxy], redirections included. */
+    private fun send(chain: Interceptor.Chain, proxy: Proxy?): Response {
+        val request = chain.request().newBuilder().tag(Call::class.java, chain.call()).build()
+        val call = routeClient(proxy).newCall(request)
+        under += call
+        if (chain.call().isCanceled()) call.cancel()
+        try {
+            return call.execute()
+        } catch (e: IOException) {
+            under -= call
+            throw e
+        }
+    }
+
     private val failover = Interceptor { chain ->
         val current = config
-        if (current.type == ProxyType.NONE) return@Interceptor chain.proceed(chain.request())
+        if (current.type == ProxyType.NONE) return@Interceptor send(chain, null)
         val routes = current.routes()
         if (routes.isEmpty()) throw ProxyException("No proxy is set, and connecting without one is off in Settings")
+        val blamed = ArrayList<Proxy>()
         var response: Response? = null
         for (proxy in health.order(routes)) {
-            forced.set(proxy)
+            // The settings changed meanwhile: these routes may not be allowed any more.
+            if (config != current) throw IOException("The proxy settings changed")
             try {
-                response = chain.proceed(chain.request())
+                response = send(chain, proxy)
             } catch (e: IOException) {
-                // No proxy, or a proxy that is there: the site itself did not answer.
-                if (proxy.type() == Proxy.Type.DIRECT || probe(proxy)) throw e
+                if (proxy.type() == Proxy.Type.DIRECT) {
+                    // Not even without a proxy: the network is down, or the site. The proxies
+                    // that did not answer just before are not to blame, and come first again.
+                    blamed.forEach(health::worked)
+                    throw e
+                }
+                // Given up by the caller, or a proxy that is there: the site itself did not answer.
+                if (chain.call().isCanceled() || probe(proxy)) throw e
                 health.failed(proxy)
+                blamed += proxy
                 continue
-            } finally {
-                forced.remove()
             }
             health.worked(proxy)
             _use.value = ProxyUse(describe(proxy), routes.indexOf(proxy), proxy.type() == Proxy.Type.DIRECT)
@@ -211,21 +255,17 @@ object WebProxy {
         )
     }
 
-    private var client: OkHttpClient? = null
-
     /**
-     * The HTTP client for every web connection. Rebuilt when the settings change, so that
-     * no connection made the old way is reused.
+     * The HTTP client for every web connection. It connects to nothing itself: [failover]
+     * answers each call with a call on the client of a route. Rebuilt, like those, when the
+     * settings change.
      */
     @Synchronized
-    fun client(): OkHttpClient = client ?: OkHttpClient.Builder()
-        .proxySelector(selector)
+    fun client(): OkHttpClient = front ?: OkHttpClient.Builder()
         .addInterceptor(failover)
-        .connectionPool(ConnectionPool())
-        .connectTimeout(CONNECT_MS.toLong(), TimeUnit.MILLISECONDS)
-        .readTimeout(READ_MS.toLong(), TimeUnit.MILLISECONDS)
+        .eventListener(cancelled)
         .build()
-        .also { client = it }
+        .also { front = it }
 
     /** "SOCKS5 127.0.0.1:9050", or "no proxy". */
     fun describe(proxy: Proxy): String {

@@ -163,8 +163,134 @@ class WebProxyTest {
             assertNotNull(WebProxy.reason(e))
         }
         assertEquals(0, siteHits.get())
-        // What the selector answers when asked outside a connection of ours: never "no proxy".
-        assertFalse(Proxy.NO_PROXY in WebProxy.selector.select(URI("http://127.0.0.1:$site/")))
+    }
+
+    @Test
+    fun aHostNameJavaCannotReadStillGoesThroughTheProxy() {
+        // java.net.URI finds no host in such names, and OkHttp then skips a ProxySelector.
+        for (host in listOf("a_b.invalid", "x-.invalid", "_dmarc.invalid")) {
+            assertNull(host, URI("http://$host/").host)
+        }
+        val (proxy, proxyHits) = server()
+        WebProxy.config = ProxyConfig(ProxyType.HTTP, http = listOf(local(proxy)))
+        for ((k, host) in listOf("a_b.invalid", "x-.invalid", "_dmarc.invalid").withIndex()) {
+            val body = WebProxy.client().newCall(Request.Builder().url("http://$host/").build()).execute().use { it.body!!.string() }
+            assertEquals("ok", body)
+            assertEquals(k + 1, proxyHits.get())
+        }
+    }
+
+    @Test
+    fun aRedirectionStaysOnTheProxy() {
+        val (site, siteHits) = server()
+        val proxySocket = ServerSocket(0).also { servers += it }
+        val asked = ArrayList<String>()
+        Thread {
+            while (true) {
+                val client = try {
+                    proxySocket.accept()
+                } catch (_: IOException) {
+                    break
+                }
+                client.use { c ->
+                    val reader = c.getInputStream().bufferedReader()
+                    val first = reader.readLine() ?: return@use
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    synchronized(asked) { asked += first }
+                    val answer = if (first.contains("/start")) {
+                        "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:$site/end\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    } else {
+                        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    }
+                    c.getOutputStream().write(answer.toByteArray())
+                }
+            }
+        }.apply { isDaemon = true }.start()
+        WebProxy.config = ProxyConfig(ProxyType.HTTP, http = listOf(local(proxySocket.localPort)))
+        val body = WebProxy.client().newCall(Request.Builder().url("http://first.invalid/start").build()).execute().use { it.body!!.string() }
+        assertEquals("ok", body)
+        assertEquals(2, synchronized(asked) { asked.size })
+        assertEquals(0, siteHits.get())
+    }
+
+    @Test
+    fun aNetworkThatIsDownIsNotHeldAgainstTheProxies() {
+        val proxyPort = deadPort()
+        WebProxy.config = ProxyConfig(ProxyType.HTTP, http = listOf(local(proxyPort)), direct = true)
+        // Nothing answers, with or without the proxy: as when the phone has no network.
+        try {
+            get(deadPort())
+            fail("nothing was listening")
+        } catch (e: IOException) {
+            assertNull(WebProxy.reason(e))
+        }
+        // The network is back, and the proxy with it: it is used, not passed over.
+        val proxySocket = ServerSocket(proxyPort).also { servers += it }
+        val proxyHits = AtomicInteger()
+        Thread {
+            while (true) {
+                val client = try {
+                    proxySocket.accept()
+                } catch (_: IOException) {
+                    break
+                }
+                proxyHits.incrementAndGet()
+                client.use { c ->
+                    val reader = c.getInputStream().bufferedReader()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
+                }
+            }
+        }.apply { isDaemon = true }.start()
+        val (site, siteHits) = server()
+        assertEquals("ok", get(site))
+        assertEquals(1, proxyHits.get())
+        assertEquals(0, siteHits.get())
+        assertFalse(WebProxy.use.value!!.direct)
+    }
+
+    @Test
+    fun changingTheSettingsCutsWhatIsUnderWay() {
+        // A site that sends the start of an answer, then nothing: a stream being played.
+        val socket = ServerSocket(0).also { servers += it }
+        Thread {
+            runCatching {
+                socket.accept().use { c ->
+                    val reader = c.getInputStream().bufferedReader()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nstart".toByteArray())
+                    c.getOutputStream().flush()
+                    Thread.sleep(8_000)
+                }
+            }
+        }.apply { isDaemon = true }.start()
+        val response = WebProxy.client().newCall(Request.Builder().url("http://127.0.0.1:${socket.localPort}/").build()).execute()
+        val input = response.body!!.byteStream()
+        assertEquals('s'.code, input.read())
+        val started = System.nanoTime()
+        Thread {
+            Thread.sleep(300)
+            WebProxy.config = ProxyConfig(ProxyType.HTTP, http = listOf(local(deadPort())))
+        }.start()
+        try {
+            val rest = ByteArray(2000)
+            while (input.read(rest) >= 0) Unit
+            fail("the old connection went on")
+        } catch (_: IOException) {
+            // Cut well before the read would have timed out.
+            assertTrue(System.nanoTime() - started < 5_000_000_000L)
+        } finally {
+            response.close()
+        }
     }
 
     @Test

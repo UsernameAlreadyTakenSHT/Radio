@@ -379,7 +379,7 @@ class RadioController private constructor(private val app: Application) {
 
     private fun blankProxy(kind: ProxyType) = ProxyServer(port = kind.defaultPort.toString())
 
-    private fun editProxy(kind: ProxyType, index: Int, change: (ProxyServer) -> ProxyServer) = setProxy {
+    private fun editProxy(kind: ProxyType, index: Int, change: (ProxyServer) -> ProxyServer) = setProxy(typed = true) {
         it.withServers(kind, it.servers(kind).mapIndexed { i, s -> if (i == index) change(s) else s })
     }
 
@@ -395,11 +395,25 @@ class RadioController private constructor(private val app: Application) {
     /** Whether to connect without a proxy once none answers. */
     fun setProxyDirect(on: Boolean) = setProxy { it.copy(direct = on) }
 
-    /** Applies to the connections made from now on; the list is not fetched again at each key typed. */
-    private fun setProxy(change: (ProxyConfig) -> ProxyConfig) {
+    private var proxyApply: Job? = null
+
+    /**
+     * New settings cut the connections under way, a stream that plays included, which then
+     * connects again the new way. An address being [typed] is applied once the typing stops:
+     * "10.0.0.1" on the way to "10.0.0.12" is not a proxy to send anything to.
+     */
+    private fun setProxy(typed: Boolean = false, change: (ProxyConfig) -> ProxyConfig) {
         val proxy = _web.updateAndGet { it.copy(proxy = change(it.proxy)) }.proxy
         storage.saveProxy(proxy)
-        WebProxy.config = proxy
+        proxyApply?.cancel()
+        if (typed) {
+            proxyApply = scope.launch {
+                delay(PROXY_TYPING_MS)
+                WebProxy.config = proxy
+            }
+        } else {
+            WebProxy.config = proxy
+        }
     }
 
     fun setCountryOnly(on: Boolean) = filter { it.copy(countryOnly = on) }
@@ -1116,6 +1130,7 @@ class RadioController private constructor(private val app: Application) {
         }
 
         private const val FM_NAME_WAIT_MS = 2_500L
+        private const val PROXY_TYPING_MS = 1_200L
 
         /** Steps tried past the first that stands out, looking for the strongest. */
         private const val SEEK_PEAK_STEPS = 3
