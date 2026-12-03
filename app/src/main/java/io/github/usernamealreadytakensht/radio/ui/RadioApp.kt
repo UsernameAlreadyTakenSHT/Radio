@@ -809,7 +809,7 @@ private fun GainCard(s: SdrState, vm: RadioController) {
 }
 
 /**
- * What is set once: the key, the web side, the proxies, the alarm, the broadcast options.
+ * What is set once: the key, the web side, the broadcast options, the alarm, the proxies.
  * Five groups, one open at a time; closed, the page fits on a screen.
  */
 @Composable
@@ -873,6 +873,19 @@ private fun SettingsTab(vm: RadioController) {
                 OutlinedButton(onClick = vm::clearCache, enabled = web.cacheBytes > 0) { Text("Clear") }
             }
         }
+        Group("FM, AM and DAB+", "RDS ${onOff(s.rds)} · slideshow ${onOff(dab.slideshow)} · region ${s.region.label}") {
+            SwitchRow("RDS", "FM: station name, category and text, when the station sends them", s.rds, vm::setRds)
+            SwitchRow("Slideshow", "DAB+: pictures sent by the station (cover, logo, programme)", dab.slideshow, vm::setSlideshow)
+            Text("Region", style = MaterialTheme.typography.titleSmall)
+            ChoiceGroup(RegionChoice.entries, s.region, { it.label }, vm::setRegion)
+            Text(
+                "Medium-wave steps and FM de-emphasis: 9 kHz and 50 µs, or 10 kHz and 75 µs in the Americas. " +
+                    "Auto follows the phone's country.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Group("Alarm", alarmSummary(vm)) { AlarmSettings(vm) }
         Group(
             "Proxy",
             if (web.proxy.type == ProxyType.NONE) {
@@ -887,19 +900,6 @@ private fun SettingsTab(vm: RadioController) {
             Text(
                 "For the station directory, the streams and the logos. The RTL-SDR key is always reached directly. " +
                     "No user name or password. When a proxy does not answer, the next one is tried.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Group("Alarm", alarmSummary(vm)) { AlarmSettings(vm) }
-        Group("FM, AM and DAB+", "RDS ${onOff(s.rds)} · slideshow ${onOff(dab.slideshow)} · region ${s.region.label}") {
-            SwitchRow("RDS", "FM: station name, category and text, when the station sends them", s.rds, vm::setRds)
-            SwitchRow("Slideshow", "DAB+: pictures sent by the station (cover, logo, programme)", dab.slideshow, vm::setSlideshow)
-            Text("Region", style = MaterialTheme.typography.titleSmall)
-            ChoiceGroup(RegionChoice.entries, s.region, { it.label }, vm::setRegion)
-            Text(
-                "Medium-wave steps and FM de-emphasis: 9 kHz and 50 µs, or 10 kHz and 75 µs in the Americas. " +
-                    "Auto follows the phone's country.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
