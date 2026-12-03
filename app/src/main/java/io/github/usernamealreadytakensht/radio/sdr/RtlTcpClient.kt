@@ -63,6 +63,11 @@ class RtlTcpClient(private val host: String, private val port: Int) : Closeable 
         socket.soTimeout = 5000
         input = DataInputStream(BufferedInputStream(socket.getInputStream(), 1 shl 16))
         output = socket.getOutputStream()
+        // The key served inside the app only answers who shows its secret.
+        if (local) UsbKey.token(port)?.let {
+            output.write(it)
+            output.flush()
+        }
         val header = ByteArray(12)
         input.readFully(header)
         if (String(header, 0, 4, Charsets.US_ASCII) != "RTL0") throw RtlTcpException("$host:$port does not speak rtl_tcp")

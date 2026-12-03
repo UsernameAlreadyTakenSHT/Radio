@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.annotation.Keep
 import androidx.core.content.ContextCompat
 import io.github.usernamealreadytakensht.radio.R
+import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -27,8 +28,11 @@ internal object NativeKey {
         System.loadLibrary("radiousb")
     }
 
-    /** Opens the key behind a USB file descriptor; the loopback port it is served on, or a negative error. */
-    external fun open(fd: Int): Int
+    /**
+     * Opens the key behind a USB file descriptor and serves it to the clients that send the
+     * 16 bytes of [token] first; the loopback port it is served on, or a negative error.
+     */
+    external fun open(fd: Int, token: ByteArray): Int
 
     /** Whether a key is open and still answers. */
     external fun alive(): Boolean
@@ -47,6 +51,13 @@ object UsbKey {
     private var connection: UsbDeviceConnection? = null
     private var port = 0
     private var deviceName: String? = null
+    private var token: ByteArray? = null
+
+    /**
+     * What to send first when connecting to [port], if that is where the key is served: the
+     * secret that keeps the other apps of the phone away from the key. Null for any other port.
+     */
+    fun token(port: Int): ByteArray? = synchronized(this) { token.takeIf { port != 0 && port == this.port } }
 
     /** USB identifiers of the keys librtlsdr drives, from res/xml/rtlsdr_keys.xml. */
     private fun known(context: Context): Set<Pair<Int, Int>> {
@@ -95,8 +106,9 @@ object UsbKey {
                 if (port != 0 && deviceName == device.deviceName && NativeKey.alive()) return@synchronized port
                 closeLocked()
                 val opened = manager.openDevice(device) ?: throw UsbKeyException("Android could not open the key")
+                val secret = ByteArray(16).also(SecureRandom()::nextBytes)
                 val served = try {
-                    NativeKey.open(opened.fileDescriptor)
+                    NativeKey.open(opened.fileDescriptor, secret)
                 } catch (e: UnsatisfiedLinkError) {
                     opened.close()
                     throw UsbKeyException("The key's driver is missing from this build of the app")
@@ -106,6 +118,7 @@ object UsbKey {
                     throw UsbKeyException(describe(served))
                 }
                 connection = opened
+                token = secret
                 port = served
                 deviceName = device.deviceName
                 served
@@ -120,6 +133,7 @@ object UsbKey {
         if (port != 0) runCatching { NativeKey.close() }
         connection?.close()
         connection = null
+        token = null
         port = 0
         deviceName = null
     }

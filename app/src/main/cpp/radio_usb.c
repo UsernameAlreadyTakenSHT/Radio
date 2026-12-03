@@ -12,7 +12,10 @@
  *
  * Android opens the USB device and hands over a file descriptor; librtlsdr drives the key
  * through it. The samples are served as rtl_tcp on a loopback port, to one client at a time:
- * the receivers read a key on this phone exactly as they read one on a PC.
+ * the receivers read a key on this phone exactly as they read one on a PC, after showing the
+ * secret the app chose when it opened the key. Any app of the phone can connect to a loopback
+ * port; without the secret it gets nothing, neither the samples nor a say on the tuner or on
+ * the antenna power.
  */
 
 #include <arpa/inet.h>
@@ -25,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include <android/log.h>
@@ -41,11 +45,14 @@
 #define USB_BUFFER_BYTES (64 * 1024)
 #define SEND_CHUNK (64 * 1024)
 
+#define TOKEN_BYTES 16
+
 #define ERR_SOCKET (-100)
 #define ERR_MEMORY (-101)
 
 struct key {
 	rtlsdr_dev_t *dev;
+	uint8_t token[TOKEN_BYTES]; /* what a client must send first */
 	int listener;
 	int port;
 	pthread_t server;
@@ -223,6 +230,22 @@ static void serve(struct key *k, int fd)
 	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 	setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));
 
+	/* The secret first, and soon: a client that sends nothing does not hold the key. */
+	struct timeval soon = { 2, 0 };
+	struct timeval never = { 0, 0 };
+	uint8_t shown[TOKEN_BYTES];
+	uint8_t wrong = 0;
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &soon, sizeof(soon));
+	if (receive_all(fd, shown, sizeof(shown)) != 0)
+		return;
+	for (size_t n = 0; n < sizeof(shown); n++)
+		wrong |= (uint8_t)(shown[n] ^ k->token[n]);
+	if (wrong) {
+		LOGW("a client without the secret was turned away");
+		return;
+	}
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &never, sizeof(never));
+
 	int gains = rtlsdr_get_tuner_gains(k->dev, NULL);
 	uint32_t header[3];
 	memcpy(header, "RTL0", 4);
@@ -333,12 +356,16 @@ static int listen_on_loopback(int *port)
 	return fd;
 }
 
-/* Opens the key behind [fd] and serves it. The port to connect to, or a negative error. */
+/*
+ * Opens the key behind [fd] and serves it to the clients that send [token] first. The port to
+ * connect to, or a negative error.
+ */
 JNIEXPORT jint JNICALL
-Java_io_github_usernamealreadytakensht_radio_sdr_NativeKey_open(JNIEnv *env, jobject thiz, jint fd)
+Java_io_github_usernamealreadytakensht_radio_sdr_NativeKey_open(JNIEnv *env, jobject thiz, jint fd, jbyteArray token)
 {
-	(void)env;
 	(void)thiz;
+	if (!token || (*env)->GetArrayLength(env, token) != TOKEN_BYTES)
+		return ERR_SOCKET;
 	pthread_mutex_lock(&g_lock);
 	if (g_key) {
 		destroy(g_key);
@@ -355,6 +382,7 @@ Java_io_github_usernamealreadytakensht_radio_sdr_NativeKey_open(JNIEnv *env, job
 	}
 	k->ring = ring;
 	k->client = -1;
+	(*env)->GetByteArrayRegion(env, token, 0, TOKEN_BYTES, (jbyte *)k->token);
 
 	int r = rtlsdr_open_sys_dev(&k->dev, (intptr_t)fd);
 	if (r < 0 || !k->dev) {
