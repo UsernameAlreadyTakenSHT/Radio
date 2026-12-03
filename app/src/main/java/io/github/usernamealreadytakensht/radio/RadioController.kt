@@ -103,6 +103,9 @@ data class WebState(
         ).count { it }
 }
 
+/** Stored for "no squelch". */
+const val SQUELCH_OFF = -1000f
+
 /**
  * How much a frequency must stand out of the noise for the search to stop on it: [seekDb]
  * for the seek, [scanDb] for the FM scan, which compares each frequency with its neighbours.
@@ -144,6 +147,10 @@ data class SdrState(
     val ppm: Int = 0,
     /** Read the station name and text in FM. */
     val rds: Boolean = true,
+    /** Level in dBFS under which FM is muted; null for no squelch. */
+    val squelchFm: Float? = null,
+    /** The same in AM, where levels are lower. */
+    val squelchAm: Float? = null,
     /** FM stays mono, even on a stereo station. */
     val fmMono: Boolean = false,
     /** Which stations the seek and the FM scan stop on. */
@@ -166,6 +173,7 @@ data class SdrState(
     val error: String? = null,
 ) {
     fun frequency(mode: SdrMode) = if (mode == SdrMode.FM) fmHz else amHz
+    fun squelch(mode: SdrMode) = if (mode == SdrMode.FM) squelchFm else squelchAm
     val gain get() = Gain(if (autoGain) null else (gainDb * 10).roundToInt())
 }
 
@@ -690,6 +698,12 @@ class RadioController private constructor(private val app: Application) {
         dab.setPpm(ppm)
     }
 
+    fun setSquelch(mode: SdrMode, db: Float?) {
+        val s = _sdr.updateAndGet { if (mode == SdrMode.FM) it.copy(squelchFm = db) else it.copy(squelchAm = db) }
+        saveSettings()
+        if (s.activeMode == mode) receiver.setSquelch(db)
+    }
+
     fun setFmMono(on: Boolean) {
         _sdr.update { it.copy(fmMono = on) }
         saveSettings()
@@ -739,7 +753,7 @@ class RadioController private constructor(private val app: Application) {
         val s = _sdr.updateAndGet {
             it.copy(activeMode = mode, connecting = true, tuner = null, signalDb = null, stereo = false, rdsInfo = null, error = null)
         }
-        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee, s.rds, s.ppm, s.fmMono)
+        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee, s.rds, s.ppm, s.fmMono, s.squelch(mode))
         updateNotification()
     }
 

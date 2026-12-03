@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **FM and AM**: a squelch slider under the gain, off by default: the sound is muted while the signal is under the level chosen, so there is no hiss between two stations. Each band keeps its own level.
 - **FM**: a Mono switch, for less hiss on a weak station.
 - **FM and AM**: which stations the seek and the FM scan stop on: all, normal, or the strong ones only.
 - **DAB+**: dynamic range compression can be turned off, for the full dynamics. On, as before, the decoder evens out loud and quiet passages when the station sends the data.

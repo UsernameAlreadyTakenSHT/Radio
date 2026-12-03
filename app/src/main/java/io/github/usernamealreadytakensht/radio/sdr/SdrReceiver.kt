@@ -10,6 +10,7 @@ import io.github.usernamealreadytakensht.radio.dsp.AmChain
 import io.github.usernamealreadytakensht.radio.dsp.FmChain
 import io.github.usernamealreadytakensht.radio.dsp.IQ_RATE
 import io.github.usernamealreadytakensht.radio.dsp.RdsInfo
+import io.github.usernamealreadytakensht.radio.dsp.Squelch
 import io.github.usernamealreadytakensht.radio.dsp.convertShiftQuarter
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -43,6 +44,7 @@ class SdrReceiver(private val listener: Listener) {
         gain: Gain,
         ppm: Int,
         @Volatile var mono: Boolean,
+        @Volatile var squelchDb: Float?,
     ) {
         @Volatile var active = true
         @Volatile var muted = false
@@ -71,9 +73,10 @@ class SdrReceiver(private val listener: Listener) {
         rds: Boolean,
         ppm: Int,
         mono: Boolean = false,
+        squelchDb: Float? = null,
     ) {
         stop()
-        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain, ppm, mono)
+        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain, ppm, mono, squelchDb)
         session = s
         Thread({ run(s) }, "sdr-$mode").apply {
             priority = Thread.MAX_PRIORITY
@@ -97,6 +100,11 @@ class SdrReceiver(private val listener: Listener) {
     /** Turns the reading of the station name and text on or off (FM). */
     fun setRds(on: Boolean) {
         session?.rds = on
+    }
+
+    /** Level in dBFS under which the sound is muted; null for no squelch. */
+    fun setSquelch(db: Float?) {
+        session?.squelchDb = db
     }
 
     /** Keeps FM mono, stereo station or not. */
@@ -144,6 +152,7 @@ class SdrReceiver(private val listener: Listener) {
                 val i = FloatArray(BLOCK)
                 val q = FloatArray(BLOCK)
                 val out = FloatArray(BLOCK)
+                val squelch = Squelch()
                 var phase = 0
                 var lastReport = 0L
                 var tuned = 0L
@@ -173,6 +182,8 @@ class SdrReceiver(private val listener: Listener) {
                     c.readFully(raw)
                     phase = convertShiftQuarter(raw, BLOCK, i, q, phase)
                     val n = chain.process(i, q, BLOCK, out)
+                    squelch.thresholdDb = s.squelchDb
+                    squelch.apply(chain.signalDb, out, n)
                     if (s.muted) out.fill(0f, 0, 2 * n)
                     audio.write(out, 0, 2 * n, AudioTrack.WRITE_BLOCKING)
 

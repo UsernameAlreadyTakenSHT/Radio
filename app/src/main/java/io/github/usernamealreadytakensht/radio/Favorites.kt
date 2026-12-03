@@ -64,6 +64,8 @@ class Storage(context: Context) {
             biasTee = prefs.getBoolean("biasTee", d.biasTee),
             rds = prefs.getBoolean("rds", d.rds),
             fmMono = prefs.getBoolean("fmMono", d.fmMono),
+            squelchFm = prefs.getFloat("squelchFm", SQUELCH_OFF).takeIf { it > SQUELCH_OFF },
+            squelchAm = prefs.getFloat("squelchAm", SQUELCH_OFF).takeIf { it > SQUELCH_OFF },
             seek = prefs.getString("seek", null)?.let { name -> SeekSensitivity.entries.firstOrNull { it.name == name } } ?: d.seek,
             ppm = prefs.getInt("ppm", d.ppm),
             region = prefs.getString("region", null)
@@ -79,6 +81,7 @@ class Storage(context: Context) {
             .putBoolean("directSampling", s.directSampling).putString("amBandwidth", s.amBandwidth.name)
             .putBoolean("biasTee", s.biasTee).putString("region", s.region.name).putBoolean("rds", s.rds).putInt("ppm", s.ppm)
             .putBoolean("fmMono", s.fmMono).putString("seek", s.seek.name)
+            .putFloat("squelchFm", s.squelchFm ?: SQUELCH_OFF).putFloat("squelchAm", s.squelchAm ?: SQUELCH_OFF)
             .apply()
     }
 

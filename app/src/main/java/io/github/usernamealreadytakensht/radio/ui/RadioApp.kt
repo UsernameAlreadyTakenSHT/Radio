@@ -632,7 +632,7 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
             }
             if (mode == SdrMode.FM) FmStations(s, favorites, vm)
             if (mode == SdrMode.FM) BuiltInFmCard()
-            GainCard(s, vm)
+            GainCard(s, vm, mode)
             if (mode == SdrMode.AM) {
                 Text(
                     "AM: connect a long wire (5 to 20 m) to the antenna input, away from chargers and routers. " +
@@ -796,14 +796,35 @@ internal fun SwitchRow(title: String, detail: String?, checked: Boolean, onChang
     }
 }
 
+/** Left end of the squelch slider, which reads "off". */
+private const val SQUELCH_MIN_DB = -80f
+
 @Composable
-private fun GainCard(s: SdrState, vm: RadioController) {
+private fun GainCard(s: SdrState, vm: RadioController, mode: SdrMode? = null) {
     SectionCard("Reception") {
         SwitchRow("Automatic gain", null, s.autoGain, vm::setAutoGain)
         AnimatedVisibility(!s.autoGain) {
             Column {
                 Text("Gain: %.0f dB".format(s.gainDb))
                 Slider(value = s.gainDb, onValueChange = vm::setGainDb, valueRange = 0f..49.6f)
+            }
+        }
+        if (mode != null) {
+            val squelch = s.squelch(mode)
+            val level = s.signalDb?.takeIf { s.activeMode == mode }
+            Column {
+                Text(if (squelch == null) "Squelch: off" else "Squelch: %.0f dBFS".format(squelch))
+                Slider(
+                    value = squelch ?: SQUELCH_MIN_DB,
+                    onValueChange = { vm.setSquelch(mode, it.roundToInt().toFloat().takeIf { v -> v > SQUELCH_MIN_DB }) },
+                    valueRange = SQUELCH_MIN_DB..0f,
+                )
+                Text(
+                    "Mutes the sound while the signal is under this level: no hiss between two stations." +
+                        (level?.let { " Now: %.0f dBFS".format(it) + if (squelch != null && it < squelch) ", muted." else "." } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
