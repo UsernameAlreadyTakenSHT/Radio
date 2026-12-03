@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.8 — 2026-12-03
 
 ### Fixed
 - **Proxy**: an address whose host name holds an underscore, or starts or ends with a hyphen, was connected to directly, around the proxy: each route now has its own HTTP client with the proxy written in it. Versions 0.1.5 to 0.1.7 are affected.
