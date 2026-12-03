@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.7 — 2026-12-03
 
 ### Added
 - **FM and AM**: a squelch slider under the gain, off by default: the sound is muted while the signal is under the level chosen, so there is no hiss between two stations. Each band keeps its own level.
