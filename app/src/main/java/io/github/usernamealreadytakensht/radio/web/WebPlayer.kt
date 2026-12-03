@@ -74,6 +74,12 @@ class WebPlayer(private val context: Context) {
      * pauses itself; asked again a moment later, with the service up, it plays.
      */
     fun play(station: Station, insist: Boolean = false) {
+        if (!playableStream(station.url)) {
+            // A favourite kept from before, or a directory entry gone wrong: nothing is opened.
+            stop()
+            _nowPlaying.value = NowPlaying(station.name, error = "Unplayable stream (not a web address)")
+            return
+        }
         _nowPlaying.value = NowPlaying(station.name)
         withController { c ->
             PlaybackService.useAlarmStream(insist)

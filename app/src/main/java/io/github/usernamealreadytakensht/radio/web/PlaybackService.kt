@@ -15,12 +15,12 @@ import androidx.media3.common.Player
 import androidx.annotation.OptIn
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import io.github.usernamealreadytakensht.radio.ui.Logos
@@ -64,10 +64,12 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         // The service can start before the screen: the proxy must be in place for the streams.
         WebProxy.config = Storage(this).loadProxy()
-        // The streams go out like the rest of the web traffic: through WebProxy's client, and its proxies.
+        // The streams go out like the rest of the web traffic: through WebProxy's client, and its
+        // proxies. Nothing but that client: the player's usual source also opens udp, file and
+        // content addresses, which a playlist can name.
         val http = OkHttpDataSource.Factory { request -> WebProxy.client().newCall(request) }
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
             .setAudioAttributes(attributes(alarm = false), true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -93,7 +95,7 @@ class PlaybackService : MediaSessionService() {
                 retries = 0
             }
         })
-        session = MediaSession.Builder(this, player).setBitmapLoader(artwork).build()
+        session = MediaSession.Builder(this, player).setBitmapLoader(artwork).setCallback(guard).build()
     }
 
     /**
@@ -119,6 +121,36 @@ class PlaybackService : MediaSessionService() {
         override fun decodeBitmap(data: ByteArray) = later { BitmapFactory.decodeByteArray(data, 0, data.size) }
 
         override fun loadBitmap(uri: Uri) = later { if (storage.logos) Logos.bitmap(uri.toString()) else null }
+    }
+
+    /**
+     * The session is open to other apps, as the lock screen, a headset or a car need it to
+     * be: they may pause, resume and stop. Only this app chooses what is played, and only
+     * web addresses are.
+     */
+    private val guard = object : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            if (controller.packageName != packageName) {
+                result.setAvailablePlayerCommands(
+                    MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                        .remove(Player.COMMAND_SET_MEDIA_ITEM)
+                        .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                        .build(),
+                )
+            }
+            return result.build()
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val fine = controller.packageName == packageName &&
+                mediaItems.all { item -> item.localConfiguration?.uri?.toString()?.let(::playableStream) == true }
+            return if (fine) Futures.immediateFuture(mediaItems) else Futures.immediateFailedFuture(UnsupportedOperationException())
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session

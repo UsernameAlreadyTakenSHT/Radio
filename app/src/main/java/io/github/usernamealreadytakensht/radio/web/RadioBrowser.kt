@@ -170,7 +170,7 @@ object RadioBrowser {
     private fun parse(array: JSONArray): List<Station> = (0 until array.length()).mapNotNull { k ->
         val o = array.getJSONObject(k)
         val url = o.optString("url_resolved").ifEmpty { o.optString("url") }
-        if (url.isEmpty()) return@mapNotNull null
+        if (!playableStream(url)) return@mapNotNull null
         Station(
             uuid = o.optString("stationuuid"),
             name = o.optString("name").trim(),

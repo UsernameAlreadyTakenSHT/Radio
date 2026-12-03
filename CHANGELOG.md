@@ -7,6 +7,8 @@
 - **Proxy**: changing the proxy settings cuts the connections under way, so that a stream already playing connects again the new way instead of keeping its old route; an address being typed is applied once the typing stops.
 - **Proxy**: with the direct connection allowed, a network that dropped for a moment made every proxy count as down, and the stream came back without a proxy. Proxies are no longer blamed when the direct route fails too.
 - **Proxy**: the station's logo in the playback notification was fetched by the media session with Android's own HTTP stack: directly, around the proxy, and even with "Station logos" off. It now comes the same way as the logos of the list. Versions 0.1.3 to 0.1.7 are affected.
+- **Webradio**: only http and https stream addresses are played. A station of the directory, or a playlist, could name a udp, file or content address, which the player opened: a name looked up around the proxy, or a file of the phone read. DASH, SmoothStreaming and RTSP addresses, which crashed the player, are refused too.
+- **Webradio**: other apps can still pause, resume and stop the playback (lock screen, headset, car), but no longer make the app play an address of their choosing.
 
 ## v0.1.7 — 2026-12-03
 
