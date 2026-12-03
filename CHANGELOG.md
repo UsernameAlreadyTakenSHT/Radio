@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Settings**: the group is named "DAB+, FM and AM", as the tabs are ordered, and the DAB+ slideshow comes before the FM RDS.
+
 ## v0.1.6 — 2026-12-03
 
 ### Changed

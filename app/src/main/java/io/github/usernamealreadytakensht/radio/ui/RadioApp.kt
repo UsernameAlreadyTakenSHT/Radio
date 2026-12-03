@@ -873,9 +873,9 @@ private fun SettingsTab(vm: RadioController) {
                 OutlinedButton(onClick = vm::clearCache, enabled = web.cacheBytes > 0) { Text("Clear") }
             }
         }
-        Group("FM, AM and DAB+", "RDS ${onOff(s.rds)} · slideshow ${onOff(dab.slideshow)} · region ${s.region.label}") {
-            SwitchRow("RDS", "FM: station name, category and text, when the station sends them", s.rds, vm::setRds)
+        Group("DAB+, FM and AM", "Slideshow ${onOff(dab.slideshow)} · RDS ${onOff(s.rds)} · region ${s.region.label}") {
             SwitchRow("Slideshow", "DAB+: pictures sent by the station (cover, logo, programme)", dab.slideshow, vm::setSlideshow)
+            SwitchRow("RDS", "FM: station name, category and text, when the station sends them", s.rds, vm::setRds)
             Text("Region", style = MaterialTheme.typography.titleSmall)
             ChoiceGroup(RegionChoice.entries, s.region, { it.label }, vm::setRegion)
             Text(
