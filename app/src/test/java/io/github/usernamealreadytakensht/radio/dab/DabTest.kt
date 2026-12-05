@@ -173,6 +173,26 @@ class DabTest {
         }
     }
 
+    /**
+     * A real key adds a constant to its samples: a spike in the middle of the spectrum, where
+     * the ensemble has its one unused carrier. It must not be taken for a carrier, which
+     * would put the receiver one carrier (1 kHz) beside the ensemble: synchronised, and deaf.
+     */
+    @Test
+    fun theConstantAKeyAddsDoesNotPullTheFrequencyOff() {
+        for (offsetHz in listOf(0.0, 300.0, -400.0, 2300.0)) {
+            val out = ByteArrayOutputStream()
+            DabTransmitter(0xF00F, "Ensemble Démo", services(), rxVariant = 0).writeU8(out, frames = 24, offsetHz = offsetHz, snrDb = 10.0)
+            val signal = out.toByteArray()
+            for (n in signal.indices) signal[n] = ((signal[n].toInt() and 0xFF) + (if (n % 2 == 0) 14 else -9)).coerceIn(0, 255).toByte()
+            val pipeline = DabPipeline { _, _, _, _ -> }
+            receive(signal, pipeline)
+            val fic = pipeline.fic
+            assertTrue("offset $offsetHz: FIB ${fic.goodFibs}/${fic.totalFibs}", fic.totalFibs > 0 && fic.goodFibs * 10 > fic.totalFibs * 9)
+            assertEquals("Ensemble Démo", fic.snapshot().label)
+        }
+    }
+
     @Test
     fun decodesSyntheticEnsemble() {
         for (variant in SubchannelDecoder.DELAYS.indices) {

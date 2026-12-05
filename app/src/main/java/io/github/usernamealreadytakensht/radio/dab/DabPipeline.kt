@@ -25,6 +25,9 @@ class DabPipeline(
     var frames = 0
         private set
 
+    /** Frames in a row of which no block of the ensemble's description was read. */
+    private var deafFrames = 0
+
     val synced get() = demod.synced
     val snrDb get() = demod.snrDb
     val subchannel get() = decoder?.subchannel
@@ -54,6 +57,7 @@ class DabPipeline(
 
     /** After retuning: forget the signal and the ensemble. */
     fun reset() {
+        deafFrames = 0
         demod.reset()
         fic.clear()
         decoder = null
@@ -65,7 +69,15 @@ class DabPipeline(
 
     private fun onFrame(soft: ByteArray) {
         frames++
+        val read = fic.goodFibs
         fic.processFrame(soft, 0)
+        // Synchronised and deaf for a second: the frequency may be a carrier off.
+        if (fic.goodFibs != read) {
+            deafFrames = 0
+        } else if (++deafFrames >= DEAF_FRAMES) {
+            deafFrames = 0
+            demod.recheckFrequency()
+        }
         val sid = selectedSid
         if (sid != decoderSid) {
             decoder = null
@@ -124,6 +136,9 @@ class DabPipeline(
     }
 
     companion object {
+        /** About a second of frames. */
+        private const val DEAF_FRAMES = 10
+
         /** The time-interleaving variant that last gave good audio. */
         @Volatile var preferredVariant = 0
 

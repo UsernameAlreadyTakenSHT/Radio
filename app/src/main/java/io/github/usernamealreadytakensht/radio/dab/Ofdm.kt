@@ -70,6 +70,9 @@ class OfdmDemodulator(private val onFrame: (ByteArray) -> Unit) {
     private var ncoIm = 0.0
     private var coarseLocked = false
     private var lostFrames = 0
+    private var dcI = 0f
+    private var dcQ = 0f
+    private val spectrum = FloatArray(ModeI.T_U)
 
     @Volatile var synced = false
         private set
@@ -85,6 +88,15 @@ class OfdmDemodulator(private val onFrame: (ByteArray) -> Unit) {
         lostFrames = 0
     }
 
+    /**
+     * Has the whole-carrier frequency looked at again on the next frame. For a receiver that
+     * is synchronised and reads nothing: a first estimate one carrier off is otherwise kept
+     * until the channel changes.
+     */
+    fun recheckFrequency() {
+        coarseLocked = false
+    }
+
     fun push(i: FloatArray, q: FloatArray, count: Int) {
         if (len + count > cap) drop(len + count - cap)
         val step = -2 * PI * frequencyOffsetHz / ModeI.SAMPLE_RATE
@@ -92,14 +104,25 @@ class OfdmDemodulator(private val onFrame: (ByteArray) -> Unit) {
         val ci = sin(step)
         var nr = ncoRe
         var ni = ncoIm
+        var di = dcI
+        var dq = dcQ
         for (n in 0 until count) {
-            re[len] = (i[n] * nr - q[n] * ni).toFloat()
-            im[len] = (i[n] * ni + q[n] * nr).toFloat()
+            // The constant a key adds to its samples is followed and taken off: left in, it is
+            // a spike on the ensemble's one unused carrier, which the search for the carriers
+            // takes for one of them. The ensemble sends nothing that slow.
+            di += DC_RATE * (i[n] - di)
+            dq += DC_RATE * (q[n] - dq)
+            val si = i[n] - di
+            val sq = q[n] - dq
+            re[len] = (si * nr - sq * ni).toFloat()
+            im[len] = (si * ni + sq * nr).toFloat()
             len++
             val t = nr * cr - ni * ci
             ni = nr * ci + ni * cr
             nr = t
         }
+        dcI = di
+        dcQ = dq
         val mag = sqrt(nr * nr + ni * ni)
         ncoRe = nr / mag
         ncoIm = ni / mag
@@ -219,10 +242,11 @@ class OfdmDemodulator(private val onFrame: (ByteArray) -> Unit) {
     }
 
     private fun demodulateFrame() {
-        // Fine timing: the best cyclic prefix match within ±12 samples.
+        // Fine timing: the best cyclic prefix match within ±24 samples, what a key 120 ppm
+        // off drifts by in a frame.
         var bestD = 0
         var bestC = -1.0
-        for (d in -12..12) {
+        for (d in -TIMING_SEARCH..TIMING_SEARCH) {
             val t = frameStart + d
             if (t < 0 || t + ModeI.T_F > len) continue
             val c = prefixCorrelation(t, 0, ModeI.SYMBOLS, true)
@@ -253,7 +277,7 @@ class OfdmDemodulator(private val onFrame: (ByteArray) -> Unit) {
 
         symbolSpectrum(f, 0, residualHz, prevRe, prevIm)
         if (!coarseLocked) {
-            val shift = carrierShift()
+            val shift = carrierShift(f, residualHz)
             if (shift != 0) {
                 frequencyOffsetHz += shift * 1000.0
                 loseSync()
@@ -337,9 +361,19 @@ class OfdmDemodulator(private val onFrame: (ByteArray) -> Unit) {
         fft.forward(outRe, outIm)
     }
 
-    /** Whole-carrier frequency error: where the occupied carriers sit, ±50 kHz. */
-    private fun carrierShift(): Int {
-        val mag = FloatArray(ModeI.T_U) { prevRe[it] * prevRe[it] + prevIm[it] * prevIm[it] }
+    /**
+     * Whole-carrier frequency error: where the occupied carriers sit, ±50 kHz. Between a
+     * shift and its neighbour only the carriers at the edges and the unused one in the
+     * middle differ: the power is averaged over the first symbols of the frame, so that the
+     * noise of a few bins does not decide.
+     */
+    private fun carrierShift(frame: Int, residualHz: Double): Int {
+        val mag = spectrum
+        for (k in mag.indices) mag[k] = prevRe[k] * prevRe[k] + prevIm[k] * prevIm[k]
+        for (l in 1 until COARSE_SYMBOLS) {
+            symbolSpectrum(frame, l, residualHz, curRe, curIm)
+            for (k in mag.indices) mag[k] += curRe[k] * curRe[k] + curIm[k] * curIm[k]
+        }
         var best = 0
         var bestE = -1.0
         for (s in -50..50) {
@@ -351,5 +385,12 @@ class OfdmDemodulator(private val onFrame: (ByteArray) -> Unit) {
             }
         }
         return best
+    }
+
+    private companion object {
+        /** Follows the constant in the samples over about 5 ms. */
+        const val DC_RATE = 1e-4f
+        const val TIMING_SEARCH = 24
+        const val COARSE_SYMBOLS = 8
     }
 }

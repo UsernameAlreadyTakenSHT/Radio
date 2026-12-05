@@ -14,6 +14,8 @@
 - **Reset everything**: the USB key is closed before the app starts again, and "More bands" goes back to off like every other setting, even when favourites kept from it remain.
 - **USB key**: the antenna power (Bias-T) stayed on after the radio stopped, until the key was unplugged; it is now cut when the app lets go of the key, a few seconds after the stop.
 - **More bands**: in USB and LSB an empty frequency played its noise at full volume: the level below which the sound stops being raised was under what an 8-bit key can give.
+- **DAB+**: the constant a real key adds to its samples could put the receiver one carrier (1 kHz) beside the ensemble, synchronised but reading nothing until the channel was changed. That constant is now taken off, the search for the carriers looks at eight symbols instead of one, and a receiver that reads nothing for a second looks again.
+- **DAB+**: a key whose clock is more than 60 ppm off lost the ensemble every few seconds; the timing is now followed twice as far.
 
 ## v0.1.9 — 2026-12-05
 
