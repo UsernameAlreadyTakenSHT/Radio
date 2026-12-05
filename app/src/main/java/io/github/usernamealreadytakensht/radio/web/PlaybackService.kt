@@ -7,6 +7,7 @@ import android.net.Uri
 import io.github.usernamealreadytakensht.radio.Storage
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -47,17 +48,51 @@ class PlaybackService : MediaSessionService() {
         exo?.setAudioAttributes(attributes(on), true)
     }
 
-    /** Connects again to a stream that dropped, if it is still meant to play. */
+    /** True while [retry] puts the station back: not a change of station. */
+    private var reconnecting = false
+
+    /**
+     * Keeps the phone awake between a drop and the next attempt, screen off: without it the
+     * delays below only run once something else wakes the phone.
+     */
+    private val awake by lazy {
+        (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "radio:reconnect")
+            .apply { setReferenceCounted(false) }
+    }
+
+    /**
+     * Connects again to a stream that dropped, if it is still meant to play. The station is
+     * given to the player anew: a stream that ended cleanly leaves it a length, the time
+     * played so far, and the same item prepared again would not be seen to end before having
+     * played that long, with no sound and no error in between.
+     */
     private val retry = Runnable {
         val player = session?.player ?: return@Runnable
-        if (player.mediaItemCount > 0 && player.playWhenReady) {
-            player.seekToDefaultPosition()
+        val item = player.currentMediaItem
+        if (item != null && player.playWhenReady) {
+            reconnecting = true
+            player.setMediaItem(item)
+            reconnecting = false
             player.prepare()
         }
     }
 
+    /**
+     * Less and less often, then every [RETRY_DELAYS_MS]' last for as long as the station is
+     * meant to play. The phone is kept awake for the first attempts only: a network that
+     * stays down for minutes is not worth the battery.
+     */
     private fun retryLater() {
-        if (retries < RETRY_DELAYS_MS.size) handler.postDelayed(retry, RETRY_DELAYS_MS[retries++])
+        val delay = RETRY_DELAYS_MS[minOf(retries, RETRY_DELAYS_MS.size - 1)]
+        if (retries < RETRY_DELAYS_MS.size) awake.acquire(delay + AWAKE_MARGIN_MS)
+        retries++
+        handler.removeCallbacks(retry)
+        handler.postDelayed(retry, delay)
+    }
+
+    private fun backOnAir() {
+        retries = 0
+        if (awake.isHeld) awake.release()
     }
 
     override fun onCreate() {
@@ -72,6 +107,8 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
             .setAudioAttributes(attributes(alarm = false), true)
             .setHandleAudioBecomingNoisy(true)
+            // Processor and Wi-Fi stay on while a stream plays with the screen off.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         exo = player
         current = this
@@ -84,15 +121,16 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
-                    Player.STATE_READY -> retries = 0
+                    Player.STATE_READY -> backOnAir()
                     Player.STATE_ENDED -> if (player.playWhenReady) retryLater()
                     else -> {}
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reconnecting) return
                 handler.removeCallbacks(retry)
-                retries = 0
+                backOnAir()
             }
         })
         session = MediaSession.Builder(this, player).setBitmapLoader(artwork).setCallback(guard).build()
@@ -162,6 +200,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(retry)
+        if (awake.isHeld) awake.release()
         if (current === this) current = null
         exo = null
         session?.run {
@@ -187,6 +226,9 @@ class PlaybackService : MediaSessionService() {
         }
 
         private val RETRY_DELAYS_MS = longArrayOf(1_000, 3_000, 6_000, 12_000, 25_000, 50_000)
+
+        /** Time left to an attempt to connect, on top of the wait before it. */
+        private const val AWAKE_MARGIN_MS = 20_000L
 
         /** Errors of a connection that failed or dropped, as opposed to a stream that cannot be played. */
         fun isConnectionLoss(error: PlaybackException) = when (error.errorCode) {

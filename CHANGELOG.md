@@ -8,6 +8,8 @@
 ### Fixed
 - **More bands**: Next and Previous from the notification or a headset went through every AM favourite whatever its mode, kept the mode being played, and without a favourite started a seek across all of shortwave. They now go through the stations the tab lists, each in its own mode, and seek as the tab's buttons do.
 - **RTL-SDR key**: going in or out of direct sampling (across 24 MHz on "More bands") left the tuner on automatic gain with its widest filter while the app still showed the gain chosen: gain and filter are now set again after each switch, and in the right order when FM, AM or DAB+ starts.
+- **Webradio**: a stream that ended cleanly a second time (a proxy or a server closing the connection) could leave the station silent with no error for as long as it had played before; the station is now handed to the player anew at each reconnection.
+- **Webradio**: with the screen off the phone could fall asleep between a drop and the reconnection; the player now keeps the processor and the Wi-Fi awake while it plays and during the first attempts. After those, it goes on trying every 50 seconds instead of giving up under a message that still said "reconnecting…".
 
 ## v0.1.9 — 2026-12-05
 
