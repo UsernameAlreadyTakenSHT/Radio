@@ -263,6 +263,10 @@ class RadioController private constructor(private val app: Application) {
         val station = d.playing.takeIf { !d.scanning }
         resume = when {
             !transient -> null
+            // The driver app is opened by a screen of this app: not from the background, where
+            // a call usually leaves it. Better stopped than "resumes after the call" for ever.
+            mode != null && s.source == SdrSource.DRIVER -> null
+            station != null && s.source == SdrSource.DRIVER -> null
             mode != null -> { -> requestSdr(mode) }
             station != null -> { -> playDab(station) }
             else -> null
