@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.9 — 2026-12-05
 
 ### Added
 - **More bands**: a new setting, Settings → Advanced → "More bands and modes", turns the AM tab into "More bands": any frequency from 150 kHz to 1.7 GHz (long, medium and short wave, VHF, UHF), in AM, narrow FM (walkie-talkies, repeaters, marine VHF) or single sideband (USB, LSB), with a typed frequency in kHz or MHz, tuning steps from 10 Hz to 25 kHz, the squelch, and favourites that come back in their mode. Not tried on a real signal yet.
