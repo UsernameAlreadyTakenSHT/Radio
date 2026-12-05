@@ -103,7 +103,11 @@ class Storage(context: Context) {
         return if (more) {
             s.copy(moreBands = true, stepHz = if (prefs.contains("stepHz")) s.stepHz else defaultStep(s.amHz, s.demod))
         } else {
-            s.copy(demod = Demod.AM, amBandwidth = AmBandwidth.NORMAL, squelchAm = null, amHz = if (s.amHz in mw) s.amHz else Band.MW.startHz)
+            // On the grid of the region, which follows the phone's country when left on Auto.
+            s.copy(
+                demod = Demod.AM, amBandwidth = AmBandwidth.NORMAL, squelchAm = null,
+                amHz = if (s.amHz in mw) Region.snapToMw(s.amHz) else Band.MW.startHz,
+            )
         }
     }
 

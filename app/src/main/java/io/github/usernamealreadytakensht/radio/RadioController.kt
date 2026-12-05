@@ -867,9 +867,26 @@ class RadioController private constructor(private val app: Application) {
 
     /** Medium-wave grid and FM de-emphasis; the latter needs the FM chain rebuilt. */
     fun setRegion(region: RegionChoice) {
-        _sdr.update { it.copy(region = region) }
         Region.choice = region
+        val before = _sdr.value.amHz
+        val s = _sdr.updateAndGet {
+            val r = it.copy(region = region)
+            val mw = Region.mwMin..Region.mwMax
+            when {
+                // Plain AM lives on the medium-wave grid, which just changed: 1008 kHz and steps
+                // of 10 would pass 2 kHz beside every station.
+                !r.moreBands -> r.copy(amHz = if (r.amHz in mw) Region.snapToMw(r.amHz) else Band.MW.startHz)
+                // The same on "More bands" for whoever is on that grid.
+                r.amHz in mw && r.demod == Demod.AM && (r.stepHz == 9_000L || r.stepHz == 10_000L) ->
+                    r.copy(amHz = Region.snapToMw(r.amHz), stepHz = Region.mwStep)
+                else -> r
+            }
+        }
         saveSettings()
+        if (s.amHz != before && s.activeMode == SdrMode.AM) {
+            receiver.tune(s.amHz)
+            updateNotification()
+        }
         restartIfActive(SdrMode.FM)
     }
 

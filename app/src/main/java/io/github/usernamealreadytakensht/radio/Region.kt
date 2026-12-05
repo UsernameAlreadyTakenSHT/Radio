@@ -53,6 +53,9 @@ object Region {
     val mwMax: Long get() = if (americas) 1_700_000 else 1_602_000
     val mwStep: Long get() = if (americas) 10_000 else 9_000
 
+    /** The medium-wave channel nearest to [hz]. */
+    fun snapToMw(hz: Long): Long = (mwMin + Math.round((hz - mwMin).toDouble() / mwStep) * mwStep).coerceIn(mwMin, mwMax)
+
     /** Time constant of the FM de-emphasis, in seconds. */
     val fmDeEmphasis: Double get() = if (americas || (choice == RegionChoice.AUTO && country == "KR")) 75e-6 else 50e-6
 }

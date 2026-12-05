@@ -10,6 +10,7 @@
 - **RTL-SDR key**: going in or out of direct sampling (across 24 MHz on "More bands") left the tuner on automatic gain with its widest filter while the app still showed the gain chosen: gain and filter are now set again after each switch, and in the right order when FM, AM or DAB+ starts.
 - **Webradio**: a stream that ended cleanly a second time (a proxy or a server closing the connection) could leave the station silent with no error for as long as it had played before; the station is now handed to the player anew at each reconnection.
 - **Webradio**: with the screen off the phone could fall asleep between a drop and the reconnection; the player now keeps the processor and the Wi-Fi awake while it plays and during the first attempts. After those, it goes on trying every 50 seconds instead of giving up under a message that still said "reconnecting…".
+- **AM**: changing the region left the frequency on the grid of the other one (1008 kHz, then 1018, 1028… in the Americas), or outside medium wave; it now goes to the nearest channel of the new grid.
 
 ## v0.1.9 — 2026-12-05
 

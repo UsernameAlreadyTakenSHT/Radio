@@ -47,6 +47,17 @@ class BandsRulesTest {
     }
 
     @Test
+    fun aMediumWaveFrequencyGoesToTheNearestChannelOfTheRegion() {
+        assertEquals(1_008_000L, Region.snapToMw(1_008_000))
+        assertEquals(1_008_000L, Region.snapToMw(1_010_000))
+        assertEquals(531_000L, Region.snapToMw(100_000))
+        assertEquals(1_602_000L, Region.snapToMw(1_700_000))
+        Region.choice = RegionChoice.AMERICAS
+        assertEquals(1_010_000L, Region.snapToMw(1_008_000))
+        assertEquals(1_700_000L, Region.snapToMw(1_699_000))
+    }
+
+    @Test
     fun aFrequencyIsWrittenWithTheDecimalsItNeeds() {
         assertEquals("162 kHz", formatHz(162_000))
         assertEquals("1008 kHz", formatHz(1_008_000))
