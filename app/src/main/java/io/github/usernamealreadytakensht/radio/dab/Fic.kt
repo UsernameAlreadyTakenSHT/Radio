@@ -56,6 +56,13 @@ class FicDecoder {
     fun isDabPlus(sid: Int): Boolean? = serviceComponents[sid]?.second
 
     @Synchronized
+    /**
+     * Whether a sub-channel of [size] capacity units from [start] lies inside the 864 of a
+     * frame. One that does not comes from noise that passed the check of its block, and
+     * reading it would run past the frame.
+     */
+    private fun fits(start: Int, size: Int) = size > 0 && start + size <= 864
+
     fun resetStats() {
         goodFibs = 0
         totalFibs = 0
@@ -105,7 +112,9 @@ class FicDecoder {
                     // Short form: UEP, table index in the low 6 bits.
                     val index = form and 0x3F
                     val (size, rate) = UEP.getOrElse(index) { 0 to 0 }
-                    subchannels[id] = Subchannel(id, start, size, Puncturing.uep(index), rate, "UEP ${Puncturing.uepLevel(index)}")
+                    if (fits(start, size)) {
+                        subchannels[id] = Subchannel(id, start, size, Puncturing.uep(index), rate, "UEP ${Puncturing.uepLevel(index)}")
+                    }
                     p += 3
                 } else {
                     if (p + 4 > end) break
@@ -114,7 +123,9 @@ class FicDecoder {
                     val size = ((form and 3) shl 8) or (b[p + 3].toInt() and 0xFF)
                     val punct = Puncturing.eep(optionB, level, size)
                     val rate = punct?.let { it.infoBits / 24 } ?: 0
-                    subchannels[id] = Subchannel(id, start, size, punct, rate, "EEP $level-${if (optionB) 'B' else 'A'}")
+                    if (fits(start, size)) {
+                        subchannels[id] = Subchannel(id, start, size, punct, rate, "EEP $level-${if (optionB) 'B' else 'A'}")
+                    }
                     p += 4
                 }
             }
