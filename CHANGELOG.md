@@ -22,6 +22,7 @@
 - **Proxy**: a connection started at the very moment the proxy settings changed could still go out the old way; it is now cut like the others.
 - **Webradio**: a "bad gateway" answer (502, 503, 504) from a proxy or a station's front server stopped the station for good; it is now tried again like a dropped connection.
 - **Webradio**: a station paused by unplugged headphones, another player or the notification was still shown as playing; it now says "Paused".
+- **Webradio**: another app on the phone could still set the player's volume to zero, its speed or its position through the media session; apps the system does not vouch for can now only pause, resume, stop and see what plays.
 
 ## v0.1.9 — 2026-12-05
 

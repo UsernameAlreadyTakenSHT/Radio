@@ -164,18 +164,29 @@ class PlaybackService : MediaSessionService() {
 
     /**
      * The session is open to other apps, as the lock screen, a headset or a car need it to
-     * be: they may pause, resume and stop. Only this app chooses what is played, and only
-     * web addresses are.
+     * be. The system and what it trusts (a car, a watch, the Bluetooth stack) keep the usual
+     * commands, less the choice of what is played. Any other app may pause, resume, stop
+     * and see what plays, and no more: not the volume, which at zero would silence a stream
+     * that goes on. Only this app chooses what is played, and only web addresses are.
      */
     private val guard = object : MediaSession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
             if (controller.packageName != packageName) {
                 result.setAvailablePlayerCommands(
-                    MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-                        .remove(Player.COMMAND_SET_MEDIA_ITEM)
-                        .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
-                        .build(),
+                    if (controller.isTrusted) {
+                        MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                            .remove(Player.COMMAND_SET_MEDIA_ITEM)
+                            .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                            .build()
+                    } else {
+                        Player.Commands.Builder()
+                            .addAll(
+                                Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP,
+                                Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_TIMELINE,
+                            )
+                            .build()
+                    },
                 )
             }
             return result.build()
