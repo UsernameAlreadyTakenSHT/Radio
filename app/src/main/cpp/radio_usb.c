@@ -329,6 +329,9 @@ static void destroy(struct key *k)
 	shutdown(k->listener, SHUT_RDWR);
 	pthread_join(k->server, NULL);
 	close(k->listener);
+	/* The driver leaves the antenna power as it is when it closes: off, so that an
+	 * antenna swapped for a passive one does not find 4.5 V on the socket. */
+	rtlsdr_set_bias_tee(k->dev, 0);
 	rtlsdr_close(k->dev);
 	pthread_cond_destroy(&k->ready);
 	pthread_mutex_destroy(&k->lock);

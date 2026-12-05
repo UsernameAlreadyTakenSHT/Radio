@@ -12,6 +12,7 @@
 - **Webradio**: with the screen off the phone could fall asleep between a drop and the reconnection; the player now keeps the processor and the Wi-Fi awake while it plays and during the first attempts. After those, it goes on trying every 50 seconds instead of giving up under a message that still said "reconnecting…".
 - **AM**: changing the region left the frequency on the grid of the other one (1008 kHz, then 1018, 1028… in the Americas), or outside medium wave; it now goes to the nearest channel of the new grid.
 - **Reset everything**: the USB key is closed before the app starts again, and "More bands" goes back to off like every other setting, even when favourites kept from it remain.
+- **USB key**: the antenna power (Bias-T) stayed on after the radio stopped, until the key was unplugged; it is now cut when the app lets go of the key, a few seconds after the stop.
 
 ## v0.1.9 — 2026-12-05
 
