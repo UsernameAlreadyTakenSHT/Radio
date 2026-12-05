@@ -129,6 +129,8 @@ enum class AmBandwidth(val hz: Double, val label: String) {
     WIDE(8_000.0, "Wide"),
 }
 
+data class SeekRange(val min: Long, val max: Long, val step: Long, val limit: Int)
+
 data class SdrState(
     val source: SdrSource = SdrSource.LOCAL,
     val host: String = "192.168.1.10",
@@ -179,6 +181,28 @@ data class SdrState(
 ) {
     fun frequency(mode: SdrMode) = if (mode == SdrMode.FM) fmHz else amHz
     fun squelch(mode: SdrMode) = if (mode == SdrMode.FM) squelchFm else squelchAm
+
+    /** The AM tab as "More bands". */
+    fun more(mode: SdrMode) = mode == SdrMode.AM && moreBands
+
+    /** Whether the tab of its mode lists [f]: plain AM keeps to its medium-wave stations. */
+    fun lists(f: Favorite.Tuned) =
+        f.mode == SdrMode.FM || moreBands || (f.demod == Demod.AM && f.frequencyHz in Region.mwMin..Region.mwMax)
+
+    /**
+     * Lowest and highest frequency and step of a seek of [mode] from where it is tuned, and
+     * the steps after which it gives up: on "More bands" it stays in the band, on the grid
+     * of the step, for about a minute and a half.
+     */
+    fun seekRange(mode: SdrMode): SeekRange {
+        val hz = frequency(mode)
+        if (!more(mode)) return tuningBand(mode, hz).let { (min, max, step) -> SeekRange(min, max, step, Int.MAX_VALUE) }
+        val band = Band.of(hz)
+        return SeekRange((band.minHz + stepHz - 1) / stepHz * stepHz, band.maxHz / stepHz * stepHz, stepHz, 600)
+    }
+
+    /** A seek by steps of 10 or 100 Hz would stop on every side of every station. */
+    fun canSeek(mode: SdrMode) = !more(mode) || stepHz >= 1_000
 
     /** "FM", "AM", or the mode chosen on "More bands". */
     fun label(mode: SdrMode) = if (mode == SdrMode.FM) "FM" else demod.label
@@ -506,21 +530,24 @@ class RadioController private constructor(private val app: Application) {
         val d = _dab.value
         val mode = s.activeMode
         if (mode != null) {
-            val current = s.frequency(mode)
+            // The stations the tab lists, each with its mode on "More bands", in the order of the dial.
+            val order = compareBy<Pair<Long, Demod>>({ it.first }, { it.second.ordinal })
+            val current = s.frequency(mode) to if (mode == SdrMode.AM) s.demod else Demod.AM
             val known = (
-                _favorites.value.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode }.map { it.frequencyHz } +
-                    if (mode == SdrMode.FM) s.fmStations.map { it.hz } else emptyList()
-                ).distinct().sorted()
+                _favorites.value.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode && s.lists(it) }
+                    .map { it.frequencyHz to it.demod } +
+                    if (mode == SdrMode.FM) s.fmStations.map { it.hz to Demod.AM } else emptyList()
+                ).distinct().sortedWith(order)
             val target = if (direction > 0) {
-                known.firstOrNull { it > current } ?: known.firstOrNull()
+                known.firstOrNull { order.compare(it, current) > 0 } ?: known.firstOrNull()
             } else {
-                known.lastOrNull { it < current } ?: known.lastOrNull()
+                known.lastOrNull { order.compare(it, current) < 0 } ?: known.lastOrNull()
             }
             if (target != null) {
-                if (target != current) tune(mode, target)
-            } else {
-                val (min, max, step) = tuningBand(mode, current)
-                seek(mode, direction, min, max, step)
+                if (target != current) playTuned(mode, target.first, target.second)
+            } else if (s.canSeek(mode)) {
+                val range = s.seekRange(mode)
+                seek(mode, direction, range.min, range.max, range.step, range.limit)
             }
         } else if (d.playing != null && d.stations.size > 1) {
             val at = d.stations.indexOfFirst { it.channel == d.playing.channel && it.sid == d.playing.sid }
@@ -933,7 +960,8 @@ class RadioController private constructor(private val app: Application) {
     fun playTuned(mode: SdrMode, hz: Long, demod: Demod = Demod.AM) {
         // A favourite of "More bands" comes back in its mode.
         val other = mode == SdrMode.AM && _sdr.value.demod != demod
-        if (other) _sdr.update { it.copy(demod = demod, stepHz = defaultStep(hz, demod)) }
+        // The step is the one of where it lands: from medium wave to aviation, 9 kHz would be off.
+        if (mode == SdrMode.AM) _sdr.update { it.copy(demod = demod, stepHz = defaultStep(hz, demod)) }
         tune(mode, hz)
         if (_sdr.value.activeMode != mode || other) requestSdr(mode)
     }

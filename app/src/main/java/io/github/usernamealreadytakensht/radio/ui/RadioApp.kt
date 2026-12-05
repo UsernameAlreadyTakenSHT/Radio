@@ -126,7 +126,6 @@ import io.github.usernamealreadytakensht.radio.SeekSensitivity
 import io.github.usernamealreadytakensht.radio.SdrState
 import io.github.usernamealreadytakensht.radio.countryName
 import io.github.usernamealreadytakensht.radio.dialBand
-import io.github.usernamealreadytakensht.radio.tuningBand
 import io.github.usernamealreadytakensht.radio.sdr.RtlSdrDriver
 import io.github.usernamealreadytakensht.radio.sdr.SdrMode
 import io.github.usernamealreadytakensht.radio.web.ProxyType
@@ -549,20 +548,13 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
     // The dial covers the broadcast band.
     val (bandMin, bandMax, bandStep) = dialBand(mode)
     // The buttons and the seek follow the frequency: on shortwave they stay on shortwave.
-    val more = mode == SdrMode.AM && s.moreBands
+    val more = s.more(mode)
     val band = Band.of(freq)
-    val (min, max, step) = if (more) {
-        // The seek stays in the band, on the grid of the step.
-        Triple((band.minHz + s.stepHz - 1) / s.stepHz * s.stepHz, band.maxHz / s.stepHz * s.stepHz, s.stepHz)
-    } else {
-        tuningBand(mode, freq)
-    }
+    val (min, max, step, seekLimit) = s.seekRange(mode)
     // − and + cross from a band to the next on "More bands".
     val lowest = if (more) BANDS_MIN_HZ else min
     val highest = if (more) BANDS_MAX_HZ else max
-    // About a minute and a half of seeking on "More bands", then it stops where it is.
-    val seekLimit = if (more) 600 else Int.MAX_VALUE
-    val canSeek = active && !s.seeking && (!more || s.stepHz >= 1_000)
+    val canSeek = active && !s.seeking && s.canSeek(mode)
     val dial = if (more) band.dial else Triple(bandMin, bandMax, bandStep)
     val rds = s.rdsInfo.takeIf { active && mode == SdrMode.FM }
     // A favourite takes the station's name when RDS gives one.
@@ -578,9 +570,7 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
     ) {
         FavoritesButton(
             // Plain AM lists its medium-wave stations; those of "More bands" wait there.
-            favorites.filterIsInstance<Favorite.Tuned>().filter {
-                it.mode == mode && (mode == SdrMode.FM || more || (it.demod == Demod.AM && it.frequencyHz in bandMin..bandMax))
-            },
+            favorites.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode && s.lists(it) },
             vm,
             modifier = Modifier.padding(horizontal = 16.dp),
         )

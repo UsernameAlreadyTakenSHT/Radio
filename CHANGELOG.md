@@ -5,6 +5,9 @@
 ### Added
 - **Settings**: Advanced → "Reset everything…" puts the app back to how it was when installed (key, proxies, alarm, options, recent stations, cache) and starts it again; the favourites and the stations found by the scans are kept unless the box is unticked.
 
+### Fixed
+- **More bands**: Next and Previous from the notification or a headset went through every AM favourite whatever its mode, kept the mode being played, and without a favourite started a seek across all of shortwave. They now go through the stations the tab lists, each in its own mode, and seek as the tab's buttons do.
+
 ## v0.1.9 — 2026-12-05
 
 ### Added
