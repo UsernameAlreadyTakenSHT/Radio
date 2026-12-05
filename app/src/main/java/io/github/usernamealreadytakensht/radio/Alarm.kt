@@ -71,14 +71,15 @@ object Alarm {
  */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val controller = RadioController.get(context)
         if (Alarm.isRing(intent)) {
             // Kept alive until the playback service is up and in the foreground.
             val pending = goAsync()
-            controller.ringAlarm()
+            RadioController.get(context).ringAlarm()
             Handler(Looper.getMainLooper()).postDelayed({ pending.finish() }, 8_000)
         } else {
-            controller.rescheduleAlarm()
+            // Straight from what is saved: starting the whole app here would have it ask the
+            // station directory at every restart of the phone, opened or not.
+            Alarm.schedule(context, Storage(context).loadAlarm())
         }
     }
 }
