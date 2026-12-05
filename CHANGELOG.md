@@ -20,6 +20,8 @@
 - **FM, AM, DAB+**: a receiver ending on an error at the very moment another started could leave the new one playing while the app showed it stopped, with no way to stop it.
 - **FM, AM, DAB+**: the key's clock and the phone's differ a little, and after an hour or so of listening the sound kept in reserve could be used up, every hiccup then being heard; the reserve is now put back each time it runs out.
 - **Proxy**: a connection started at the very moment the proxy settings changed could still go out the old way; it is now cut like the others.
+- **Webradio**: a "bad gateway" answer (502, 503, 504) from a proxy or a station's front server stopped the station for good; it is now tried again like a dropped connection.
+- **Webradio**: a station paused by unplugged headphones, another player or the notification was still shown as playing; it now says "Paused".
 
 ## v0.1.9 — 2026-12-05
 

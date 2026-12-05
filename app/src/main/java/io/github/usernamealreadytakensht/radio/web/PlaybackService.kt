@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import androidx.annotation.OptIn
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -238,6 +239,10 @@ class PlaybackService : MediaSessionService() {
             PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
             PlaybackException.ERROR_CODE_TIMEOUT,
             -> true
+            // "Bad gateway", "unavailable", "gateway timeout": what a proxy, or the station's
+            // own front server, answers while the stream behind it cannot be reached.
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+                (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode in 502..504
             else -> false
         }
     }

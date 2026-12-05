@@ -53,6 +53,19 @@ class WebPlayer(private val context: Context) {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     if (isPlaying) _nowPlaying.update { it?.copy(error = null) }
                 }
+
+                // Paused by unplugged headphones, another player, or the notification: said,
+                // rather than shown as playing.
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    _nowPlaying.update { np ->
+                        when {
+                            np == null -> null
+                            !playWhenReady && np.error == null -> np.copy(error = PAUSED)
+                            playWhenReady && np.error == PAUSED -> np.copy(error = null)
+                            else -> np
+                        }
+                    }
+                }
             })
             // The service outlives the screen: take over the stream it may still be playing.
             val item = c.currentMediaItem
@@ -118,4 +131,8 @@ class WebPlayer(private val context: Context) {
     }
 
     fun release() = MediaController.releaseFuture(future)
+
+    private companion object {
+        const val PAUSED = "Paused"
+    }
 }
