@@ -212,11 +212,13 @@ object WebProxy {
     }
 
     /** Sends the request of [chain] through [proxy], redirections included. */
-    private fun send(chain: Interceptor.Chain, proxy: Proxy?): Response {
+    private fun send(chain: Interceptor.Chain, proxy: Proxy?, settings: ProxyConfig): Response {
         val request = chain.request().newBuilder().tag(Call::class.java, chain.call()).build()
         val call = routeClient(proxy).newCall(request)
         under += call
-        if (chain.call().isCanceled()) call.cancel()
+        // The settings changed between the choice of the route and here: the cut that goes
+        // with the change has not seen this call, which would go out the old way.
+        if (chain.call().isCanceled() || config != settings) call.cancel()
         try {
             return call.execute()
         } catch (e: IOException) {
@@ -227,7 +229,7 @@ object WebProxy {
 
     private val failover = Interceptor { chain ->
         val current = config
-        if (current.type == ProxyType.NONE) return@Interceptor send(chain, null)
+        if (current.type == ProxyType.NONE) return@Interceptor send(chain, null, current)
         val routes = current.routes()
         if (routes.isEmpty()) throw ProxyException("No proxy is set, and connecting without one is off in Settings")
         val blamed = ArrayList<Proxy>()
@@ -236,7 +238,7 @@ object WebProxy {
             // The settings changed meanwhile: these routes may not be allowed any more.
             if (config != current) throw IOException("The proxy settings changed")
             try {
-                response = send(chain, proxy)
+                response = send(chain, proxy, current)
             } catch (e: IOException) {
                 if (proxy.type() == Proxy.Type.DIRECT) {
                     // Not even without a proxy: the network is down, or the site. The proxies

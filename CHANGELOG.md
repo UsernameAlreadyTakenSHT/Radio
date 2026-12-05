@@ -19,6 +19,7 @@
 - **DAB+**: a block of noise that passed its check could describe a sub-channel lying outside the frame, and choosing its station stopped the receiver on an internal error; such a description is now left aside.
 - **FM, AM, DAB+**: a receiver ending on an error at the very moment another started could leave the new one playing while the app showed it stopped, with no way to stop it.
 - **FM, AM, DAB+**: the key's clock and the phone's differ a little, and after an hour or so of listening the sound kept in reserve could be used up, every hiccup then being heard; the reserve is now put back each time it runs out.
+- **Proxy**: a connection started at the very moment the proxy settings changed could still go out the old way; it is now cut like the others.
 
 ## v0.1.9 — 2026-12-05
 
