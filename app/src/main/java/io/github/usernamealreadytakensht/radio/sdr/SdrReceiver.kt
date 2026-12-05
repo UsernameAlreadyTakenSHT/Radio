@@ -168,6 +168,8 @@ class SdrReceiver(private val listener: Listener) {
                 var lastReport = 0L
                 var tuned = 0L
                 var direct: Boolean? = null
+                var underLimit: Boolean? = null
+                var gain: Gain? = null
                 while (s.active) {
                     val f = s.pendingFrequency.getAndSet(-1)
                     // Tuned fs/4 above the station, see convertShiftQuarter.
@@ -175,11 +177,21 @@ class SdrReceiver(private val listener: Listener) {
                         // Direct sampling only where the tuner does not reach: "More bands"
                         // goes from long wave to UHF without reconnecting.
                         val wanted = s.mode == SdrMode.AM && s.directSampling && f < DIRECT_SAMPLING_UNDER_HZ
+                        // RTL-SDR Blog's driver also switches by itself across that limit.
+                        val under = f + IQ_RATE / 4 < DIRECT_SAMPLING_UNDER_HZ
+                        val switched = wanted != direct || under != underLimit
                         if (wanted != direct) {
                             c.setDirectSampling(if (wanted) 2 else 0)
                             direct = wanted
                         }
+                        underLimit = under
                         c.setFrequency(f + IQ_RATE / 4)
+                        if (switched) {
+                            // Leaving direct sampling sets the tuner up afresh: its filter is
+                            // back to wide and its gain to automatic, whatever was asked before.
+                            c.setSampleRate(IQ_RATE)
+                            gain?.let { s.pendingGain.compareAndSet(null, it) }
+                        }
                         // What waits in the buffers is the old frequency: the level shown and
                         // the seek would lag behind.
                         c.discardBuffered(0)
@@ -194,6 +206,7 @@ class SdrReceiver(private val listener: Listener) {
                     s.pendingGain.getAndSet(null)?.let { g ->
                         c.setManualGain(g.tenthsDb != null)
                         g.tenthsDb?.let(c::setGain)
+                        gain = g
                     }
                     s.pendingBiasTee.getAndSet(null)?.let(c::setBiasTee)
                     s.pendingPpm.getAndSet(null)?.let(c::setFrequencyCorrection)

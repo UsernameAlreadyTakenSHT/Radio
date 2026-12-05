@@ -114,8 +114,10 @@ class DabReceiver(private val listener: Listener) {
             RtlTcpClient(s.host, s.port).use { c ->
                 s.client = c
                 c.connect()
-                c.setSampleRate(ModeI.SAMPLE_RATE)
+                // In this order: turning direct sampling off sets the tuner up afresh, and
+                // the sample rate is what chooses its filter.
                 c.setDirectSampling(0)
+                c.setSampleRate(ModeI.SAMPLE_RATE)
                 c.setBiasTee(s.biasTee)
 
                 var playerStarted = 0L
