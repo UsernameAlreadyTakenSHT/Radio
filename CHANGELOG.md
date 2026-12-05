@@ -26,6 +26,7 @@
 - **Alarm**: every restart of the phone and every change of its clock or time zone started the whole app in the background, which then asked the station directory, alarm set or not; the alarm is now set again straight from what is saved.
 - **Driver app source**: after a call, FM, AM or DAB+ could not start again from the background and the notification stayed on "Paused, resumes after the call"; with this source the radio now simply stops when a call comes.
 - **FM**: the "Phone's FM tuner" card could point at any installed app with FM in its name, an internet radio for instance; it now keeps to apps that came with the phone, and no longer slows the opening of the tab.
+- **Webradio**: with a proxy on, the station directory was asked on one server only; two more are tried when it does not answer.
 
 ## v0.1.9 — 2026-12-05
 

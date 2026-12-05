@@ -51,7 +51,7 @@ data class Country(val code: String, val stations: Int)
 /** Free, community-run station directory: https://www.radio-browser.info */
 object RadioBrowser {
     /** Used when the list of servers cannot be looked up. */
-    private val KNOWN = listOf("de1.api.radio-browser.info")
+    private val KNOWN = listOf("de1.api.radio-browser.info", "de2.api.radio-browser.info", "fi1.api.radio-browser.info")
 
     /** Servers to try in turn, the one that answered last first. */
     @Volatile private var servers: List<String>? = null
