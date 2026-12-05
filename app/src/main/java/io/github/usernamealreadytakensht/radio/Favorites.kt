@@ -21,8 +21,9 @@ sealed class Favorite {
         override val key get() = "web:${station.uuid}"
     }
 
-    data class Tuned(val mode: SdrMode, val frequencyHz: Long, override val name: String) : Favorite() {
-        override val key get() = "${mode.name}:$frequencyHz"
+    /** [demod]: the mode on "More bands"; AM for an FM or a plain AM station. */
+    data class Tuned(val mode: SdrMode, val frequencyHz: Long, override val name: String, val demod: Demod = Demod.AM) : Favorite() {
+        override val key get() = "${mode.name}:$frequencyHz" + if (demod == Demod.AM) "" else ":${demod.name}"
     }
 
     data class Dab(val station: DabStation) : Favorite() {
@@ -49,7 +50,7 @@ class Storage(context: Context) {
     /** The receiver settings as they were left: source, frequencies, gain, Bias-T, AM options. */
     fun loadSdr(): SdrState {
         val d = SdrState()
-        return d.copy(
+        val s = d.copy(
             source = prefs.getString("source", null)?.let { name -> SdrSource.entries.firstOrNull { it.name == name } }
                 ?: if (prefs.getBoolean("network", false)) SdrSource.NETWORK else SdrSource.LOCAL,
             host = prefs.getString("host", null) ?: d.host,
@@ -70,7 +71,24 @@ class Storage(context: Context) {
             ppm = prefs.getInt("ppm", d.ppm),
             region = prefs.getString("region", null)
                 ?.let { name -> RegionChoice.entries.firstOrNull { it.name == name } } ?: d.region,
+            demod = prefs.getString("demod", null)?.let { name -> Demod.entries.firstOrNull { it.name == name } } ?: d.demod,
+            stepHz = prefs.getLong("stepHz", d.stepHz),
         )
+        Region.choice = s.region
+        val mw = Region.mwMin..Region.mwMax
+        // Before "More bands" existed the AM tab had shortwave, a bandwidth and a squelch:
+        // whoever used one of them keeps them, on "More bands".
+        val more = if (prefs.contains("moreBands")) {
+            prefs.getBoolean("moreBands", false)
+        } else {
+            s.amHz !in mw || s.amBandwidth != AmBandwidth.NORMAL || s.squelchAm != null ||
+                loadFavorites().any { it is Favorite.Tuned && it.mode == SdrMode.AM && it.frequencyHz !in mw }
+        }
+        return if (more) {
+            s.copy(moreBands = true, stepHz = if (prefs.contains("stepHz")) s.stepHz else defaultStep(s.amHz, s.demod))
+        } else {
+            s.copy(demod = Demod.AM, amBandwidth = AmBandwidth.NORMAL, squelchAm = null, amHz = if (s.amHz in mw) s.amHz else Band.MW.startHz)
+        }
     }
 
     fun saveSdr(s: SdrState) {
@@ -82,6 +100,7 @@ class Storage(context: Context) {
             .putBoolean("biasTee", s.biasTee).putString("region", s.region.name).putBoolean("rds", s.rds).putInt("ppm", s.ppm)
             .putBoolean("fmMono", s.fmMono).putString("seek", s.seek.name)
             .putFloat("squelchFm", s.squelchFm ?: SQUELCH_OFF).putFloat("squelchAm", s.squelchAm ?: SQUELCH_OFF)
+            .putBoolean("moreBands", s.moreBands).putString("demod", s.demod.name).putLong("stepHz", s.stepHz)
             .apply()
     }
 
@@ -216,6 +235,7 @@ class Storage(context: Context) {
             .put("favicon", f.station.favicon ?: "").put("tags", f.station.tags)
             .put("codec", f.station.codec).put("bitrate", f.station.bitrate)
         is Favorite.Tuned -> JSONObject().put("type", f.mode.name).put("hz", f.frequencyHz).put("name", f.name)
+            .apply { if (f.demod != Demod.AM) put("demod", f.demod.name) }
         is Favorite.Dab -> dabJson(f.station).put("type", "dab")
     }
 
@@ -226,7 +246,10 @@ class Storage(context: Context) {
                 o.optString("favicon").ifEmpty { null }, o.optString("tags"), o.optString("codec"), o.optInt("bitrate"),
             ),
         )
-        "FM", "AM" -> Favorite.Tuned(SdrMode.valueOf(o.getString("type")), o.getLong("hz"), o.getString("name"))
+        "FM", "AM" -> Favorite.Tuned(
+            SdrMode.valueOf(o.getString("type")), o.getLong("hz"), o.getString("name"),
+            Demod.entries.firstOrNull { it.name == o.optString("demod") } ?: Demod.AM,
+        )
         "dab" -> Favorite.Dab(dabStation(o))
         else -> null
     }

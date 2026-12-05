@@ -105,6 +105,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.usernamealreadytakensht.radio.AmBandwidth
+import io.github.usernamealreadytakensht.radio.BANDS_MAX_HZ
+import io.github.usernamealreadytakensht.radio.BANDS_MIN_HZ
+import io.github.usernamealreadytakensht.radio.Band
+import io.github.usernamealreadytakensht.radio.Demod
+import io.github.usernamealreadytakensht.radio.formatHz
+import io.github.usernamealreadytakensht.radio.formatStep
+import io.github.usernamealreadytakensht.radio.stepChoices
 import io.github.usernamealreadytakensht.radio.BuiltInFm
 import io.github.usernamealreadytakensht.radio.DabState
 import io.github.usernamealreadytakensht.radio.Favorite
@@ -126,6 +133,8 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private data class Dest(val label: String, val icon: ImageVector)
 
@@ -146,7 +155,7 @@ internal fun formatSize(bytes: Long): String = when {
 
 fun formatFrequency(mode: SdrMode, hz: Long): String = when (mode) {
     SdrMode.FM -> String.format(Locale.US, "%.1f MHz", hz / 1e6)
-    SdrMode.AM -> if (hz < 2_000_000) "${hz / 1000} kHz" else String.format(Locale.US, "%.3f MHz", hz / 1e6)
+    SdrMode.AM -> formatHz(hz)
 }
 
 @Composable
@@ -169,6 +178,8 @@ fun RadioApp() {
         vm.onDriverResult(if (result.resultCode == Activity.RESULT_OK) null else RtlSdrDriver.errorMessage(result.data))
     }
     val driverRequest by vm.driverRequest.collectAsStateWithLifecycle()
+    val moreBands by remember { vm.sdr.map { it.moreBands }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(vm.sdr.value.moreBands)
     LaunchedEffect(driverRequest) {
         if (driverRequest) {
             try {
@@ -190,7 +201,8 @@ fun RadioApp() {
                             selected = tab == index,
                             onClick = { tab = index },
                             icon = { Icon(dest.icon, contentDescription = null) },
-                            label = { Text(dest.label) },
+                            // The AM tab is "More bands" when the setting is on.
+                            label = { Text(if (moreBands && dest.label == "AM") "More bands" else dest.label, maxLines = 1) },
                         )
                     }
                 }
@@ -224,7 +236,7 @@ private fun NowPlayingBar(vm: RadioController) {
             // With RDS: the station's name and text, the frequency moving to the second line.
             val rds = sdr.rdsInfo.takeIf { mode == SdrMode.FM }
             val frequency = formatFrequency(mode, sdr.frequency(mode))
-            val state = mode.name + (if (sdr.stereo) " · stereo" else "") + (if (connecting) " · connecting…" else "")
+            val state = sdr.label(mode) + (if (sdr.stereo) " · stereo" else "") + (if (connecting) " · connecting…" else "")
             (rds?.name ?: frequency) to (rds?.text ?: if (rds?.name != null) "$frequency · $state" else state)
         }
         playingDab != null -> playingDab.label to
@@ -534,16 +546,41 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
     // The dial covers the broadcast band.
     val (bandMin, bandMax, bandStep) = dialBand(mode)
     // The buttons and the seek follow the frequency: on shortwave they stay on shortwave.
-    val (min, max, step) = tuningBand(mode, freq)
+    val more = mode == SdrMode.AM && s.moreBands
+    val band = Band.of(freq)
+    val (min, max, step) = if (more) {
+        // The seek stays in the band, on the grid of the step.
+        Triple((band.minHz + s.stepHz - 1) / s.stepHz * s.stepHz, band.maxHz / s.stepHz * s.stepHz, s.stepHz)
+    } else {
+        tuningBand(mode, freq)
+    }
+    // − and + cross from a band to the next on "More bands".
+    val lowest = if (more) BANDS_MIN_HZ else min
+    val highest = if (more) BANDS_MAX_HZ else max
+    // About a minute and a half of seeking on "More bands", then it stops where it is.
+    val seekLimit = if (more) 600 else Int.MAX_VALUE
+    val canSeek = active && !s.seeking && (!more || s.stepHz >= 1_000)
+    val dial = if (more) band.dial else Triple(bandMin, bandMax, bandStep)
     val rds = s.rdsInfo.takeIf { active && mode == SdrMode.FM }
     // A favourite takes the station's name when RDS gives one.
-    val here = Favorite.Tuned(mode, freq, rds?.name ?: formatFrequency(mode, freq))
+    val here = if (more) {
+        Favorite.Tuned(mode, freq, formatFrequency(mode, freq) + if (s.demod == Demod.AM) "" else " ${s.demod.label}", s.demod)
+    } else {
+        Favorite.Tuned(mode, freq, rds?.name ?: formatFrequency(mode, freq))
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        FavoritesButton(favorites.filterIsInstance<Favorite.Tuned>().filter { it.mode == mode }, vm, modifier = Modifier.padding(horizontal = 16.dp))
+        FavoritesButton(
+            // Plain AM lists its medium-wave stations; those of "More bands" wait there.
+            favorites.filterIsInstance<Favorite.Tuned>().filter {
+                it.mode == mode && (mode == SdrMode.FM || more || (it.demod == Demod.AM && it.frequencyHz in bandMin..bandMax))
+            },
+            vm,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // The tuner: big frequency, transport controls, dial.
             Card(
@@ -557,7 +594,13 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(formatFrequency(mode, freq), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            formatFrequency(mode, freq),
+                            // "446.00625 MHz" is longer than a broadcast frequency.
+                            style = if (more) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
                         Star(favorites.any { it.key == here.key }) { vm.toggleFavorite(here) }
                     }
                     rds?.name?.let { Text(it, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold) }
@@ -568,12 +611,12 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
                     SdrStatus(s, mode, active)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(
-                            onClick = { vm.seek(mode, -1, min, max, step) },
-                            enabled = active && !s.seeking,
+                            onClick = { vm.seek(mode, -1, min, max, step, seekLimit) },
+                            enabled = canSeek,
                             shapes = IconButtonDefaults.shapes(),
                         ) { Icon(RadioIcons.Previous, contentDescription = "Previous station") }
                         FilledTonalIconButton(
-                            onClick = { vm.tune(mode, (freq - step).coerceAtLeast(min)) },
+                            onClick = { vm.tune(mode, (freq - step).coerceAtLeast(lowest)) },
                             shapes = IconButtonDefaults.shapes(),
                         ) { Icon(RadioIcons.Minus, contentDescription = "Frequency −") }
                         // Play/stop: a large toggle whose shape morphs (round when off, square-ish when on).
@@ -601,42 +644,66 @@ private fun SdrTab(vm: RadioController, mode: SdrMode) {
                             }
                         }
                         FilledTonalIconButton(
-                            onClick = { vm.tune(mode, (freq + step).coerceAtMost(max)) },
+                            onClick = { vm.tune(mode, (freq + step).coerceAtMost(highest)) },
                             shapes = IconButtonDefaults.shapes(),
                         ) { Icon(RadioIcons.Plus, contentDescription = "Frequency +") }
                         FilledTonalIconButton(
-                            onClick = { vm.seek(mode, 1, min, max, step) },
-                            enabled = active && !s.seeking,
+                            onClick = { vm.seek(mode, 1, min, max, step, seekLimit) },
+                            enabled = canSeek,
                             shapes = IconButtonDefaults.shapes(),
                         ) { Icon(RadioIcons.Next, contentDescription = "Next station") }
                     }
-                    Slider(
-                        value = freq.coerceIn(bandMin, bandMax).toFloat(),
-                        onValueChange = { v -> vm.tune(mode, bandMin + ((v - bandMin) / bandStep).roundToLong() * bandStep) },
-                        valueRange = bandMin.toFloat()..bandMax.toFloat(),
-                    )
+                    // The broadcast bands have a dial; VHF and UHF are far too wide for one.
+                    dial?.let { (dialMin, dialMax, dialStep) ->
+                        Slider(
+                            value = freq.coerceIn(dialMin, dialMax).toFloat(),
+                            onValueChange = { v -> vm.tune(mode, dialMin + ((v - dialMin) / dialStep).roundToLong() * dialStep) },
+                            valueRange = dialMin.toFloat()..dialMax.toFloat(),
+                        )
+                    }
                     if (s.seeking) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
             s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-            if (mode == SdrMode.AM) {
-                SectionCard("Bandwidth") {
-                    ChoiceGroup(AmBandwidth.entries, s.amBandwidth, { "${(it.hz / 1000).toInt()} kHz" }, vm::setAmBandwidth)
+            if (more) {
+                SectionCard("Band") {
+                    ChoiceGroup(Band.entries, band, { it.label }, vm::selectBand)
+                    FrequencyEntry(freq, vm::tuneBands)
+                }
+                SectionCard("Mode") {
+                    ChoiceGroup(Demod.entries, s.demod, { it.label }, vm::setDemod)
                     Text(
-                        "Narrow: less noise and fewer neighbouring stations. Wide: better sound when the signal is strong.",
+                        when (s.demod) {
+                            Demod.AM -> "AM: broadcast on long, medium and short wave, and aviation (108 to 137 MHz)."
+                            Demod.NFM -> "Narrow FM: walkie-talkies (PMR446), radio amateurs' repeaters, marine VHF."
+                            Demod.USB -> "Upper sideband: radio amateurs above 10 MHz, utility stations. Tune in small steps until the voice sounds natural."
+                            Demod.LSB -> "Lower sideband: radio amateurs under 10 MHz. Tune in small steps until the voice sounds natural."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (s.demod == Demod.AM) {
+                        Text("Bandwidth", style = MaterialTheme.typography.titleSmall)
+                        ChoiceGroup(AmBandwidth.entries, s.amBandwidth, { "${(it.hz / 1000).toInt()} kHz" }, vm::setAmBandwidth)
+                        Text(
+                            "Narrow: less noise and fewer neighbouring stations. Wide: better sound when the signal is strong.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    // Four buttons in a row: above 30 MHz the unit goes in the title.
+                    val inKhz = freq >= 30_000_000
+                    Text(if (inKhz) "Step, in kHz" else "Step", style = MaterialTheme.typography.titleSmall)
+                    ChoiceGroup(stepChoices(freq), s.stepHz, { if (inKhz) formatStep(it).removeSuffix(" kHz").replace("100 Hz", "0.1") else formatStep(it) }, vm::setStep)
                 }
-                SectionCard("Any frequency") { ShortwaveEntry { vm.tune(SdrMode.AM, it) } }
             }
             if (mode == SdrMode.FM) FmStations(s, favorites, vm)
             if (mode == SdrMode.FM) BuiltInFmCard()
-            GainCard(s, vm, mode)
-            if (mode == SdrMode.AM) {
+            // The squelch is for FM and "More bands": plain AM stays plain.
+            GainCard(s, vm, mode.takeIf { mode == SdrMode.FM || more })
+            if (more) {
                 Text(
-                    "AM: connect a long wire (5 to 20 m) to the antenna input, away from chargers and routers. " +
-                        "Many countries have closed their AM stations; at night, stations from far away come in.",
+                    "Under 24 MHz, connect a long wire (5 to 20 m) to the antenna input, away from chargers and routers. " +
+                        "Long wave is at the edge of what the key receives. Digital and encrypted transmissions cannot be listened to.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -710,23 +777,32 @@ private fun BuiltInFmCard() {
     }
 }
 
-/** Any frequency from 500 kHz to 30 MHz: shortwave or a medium-wave channel off the 9 kHz grid. */
+/** Any frequency of "More bands", typed in kHz or in MHz; [current] decides which is offered first. */
 @Composable
-private fun ShortwaveEntry(onTune: (Long) -> Unit) {
+private fun FrequencyEntry(current: Long, onTune: (Long) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
-    val khz = text.toLongOrNull()?.takeIf { it in 500..30_000 }
+    var mhz by rememberSaveable(current >= 30_000_000) { mutableStateOf(current >= 30_000_000) }
+    // To the nearest 10 Hz, the finest step.
+    val hz = text.toDoubleOrNull()
+        ?.let { (it * (if (mhz) 1e5 else 1e2)).roundToLong() * 10 }
+        ?.takeIf { it in BANDS_MIN_HZ..BANDS_MAX_HZ }
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = text,
-            onValueChange = { text = it.filter(Char::isDigit).take(5) },
-            label = { Text("kHz (500 to 30,000, shortwave included)") },
+            onValueChange = { typed ->
+                val clean = typed.replace(',', '.').filter { it.isDigit() || it == '.' }
+                text = (if (clean.count { it == '.' } > 1) text else clean).take(10)
+            },
+            label = { Text("Frequency") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { khz?.let { onTune(it * 1000) } }),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { hz?.let(onTune) }),
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        Button(onClick = { khz?.let { onTune(it * 1000) } }, enabled = khz != null) { Text("Tune") }
+        OutlinedButton(onClick = { mhz = !mhz }) { Text(if (mhz) "MHz" else "kHz") }
+        Spacer(Modifier.width(8.dp))
+        Button(onClick = { hz?.let(onTune) }, enabled = hz != null) { Text("Tune") }
     }
 }
 
@@ -831,8 +907,8 @@ private fun GainCard(s: SdrState, vm: RadioController, mode: SdrMode? = null) {
 }
 
 /**
- * What is set once: the key, the web side, the broadcast options, the alarm, the proxies.
- * Five groups, one open at a time; closed, the page fits on a screen.
+ * What is set once: the key, the web side, the broadcast options, the alarm, the proxies, "More bands".
+ * Six groups, one open at a time; closed, the page fits on a screen.
  */
 @Composable
 private fun SettingsTab(vm: RadioController) {
@@ -939,6 +1015,19 @@ private fun SettingsTab(vm: RadioController) {
             Text(
                 "For the station directory, the streams and the logos. The RTL-SDR key is always reached directly. " +
                     "No user name or password. When a proxy does not answer, the next one is tried.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Group("Advanced", if (s.moreBands) "More bands on" else "More bands off") {
+            SwitchRow(
+                "More bands and modes",
+                "The AM tab becomes \"More bands\": long, medium and short wave, VHF and UHF, in AM, narrow FM and single sideband (USB, LSB)",
+                s.moreBands,
+                vm::setMoreBands,
+            )
+            Text(
+                "Off, the AM tab is plain medium-wave radio. Stations kept on \"More bands\" stay in its favourites.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

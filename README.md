@@ -20,7 +20,8 @@ Android radio app (Android 7.0 and up, Material 3 Expressive UI): webradio, and 
 
 - **Webradio**: [radio-browser.info](https://www.radio-browser.info) directory, filters (genre, country, language, quality, sort order), station logos, background playback (Media3), current track title, reconnection when the stream drops, recent stations, alarm that starts a favourite, optional HTTP and SOCKS5 proxies (up to three of each, tried in order when one does not answer; never a connection without a proxy unless allowed), cache of logos and station lists.
 - **FM** (87.5–108 MHz): stereo (loop locked on the 19 kHz pilot), 50 µs de-emphasis (75 µs in the Americas), automatic seek ⏮ ⏭, RDS station name and text, scan of the band.
-- **AM**: medium wave on the 9 kHz grid (10 kHz in the Americas), shortwave up to 30 MHz, 3 / 5 / 8 kHz bandwidth.
+- **AM**: medium wave on the 9 kHz grid (10 kHz in the Americas), automatic seek.
+- **More bands** (Settings → Advanced, off by default): the AM tab becomes "More bands" and tunes anywhere from 150 kHz to 1.7 GHz — long, medium and short wave, VHF, UHF — in AM (3 / 5 / 8 kHz), narrow FM, and single sideband (USB, LSB), with a typed frequency, steps from 10 Hz to 25 kHz, a squelch and favourites that remember their mode. Analogue voice only: digital and encrypted transmissions are not decoded. Under 24 MHz an RTL-SDR Blog V3 samples the antenna directly and a V4 uses its built-in converter.
 - **DAB+ and classic DAB**: complete decoder in Kotlin (`dab/`) — OFDM mode I sync, DQPSK, Viterbi, FIC (ensemble and station names), time de-interleaving, EEP and UEP protection, dynamic label (title, artist), slideshow (the pictures stations send: cover, logo). DAB+: superframes (firecode, Reed-Solomon), HE-AAC v1/v2 or AAC-LC audio through Android's decoder. Classic DAB: MPEG Layer II audio at 48 or 24 kHz, decoded in Kotlin. Scan of the 41 Band III channels.
 - **Phone's own FM tuner**: on phones that have one, a button opens the maker's FM app (Android offers no public API to drive it).
 
@@ -57,7 +58,7 @@ set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr
 gradlew assembleDebug testDebugUnitTest
 ```
 
-`DabTest` runs a synthetic DAB+ ensemble (transmitter `DabTransmitter`: FIC, superframes, interleaving, OFDM, noise, 2.3 kHz offset) through the receiver and checks labels and audio frames. `DspTest` covers FM mono/stereo and AM, `RdsTest` an FM signal carrying RDS, `PadTest` the DAB+ dynamic label, `Mp2Test` the MPEG Layer II decoder against files encoded and decoded by ffmpeg.
+`DabTest` runs a synthetic DAB+ ensemble (transmitter `DabTransmitter`: FIC, superframes, interleaving, OFDM, noise, 2.3 kHz offset) through the receiver and checks labels and audio frames. `DspTest` covers FM mono/stereo and AM, `BandsTest` narrow FM and single sideband (the other sideband rejected), `RdsTest` an FM signal carrying RDS, `PadTest` the DAB+ dynamic label, `Mp2Test` the MPEG Layer II decoder against files encoded and decoded by ffmpeg.
 
 ## Credits & Licensing
 

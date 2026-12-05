@@ -151,6 +151,11 @@ data class SdrState(
     val squelchFm: Float? = null,
     /** The same in AM, where levels are lower. */
     val squelchAm: Float? = null,
+    /** The AM tab is "More bands": any frequency the key receives, in [demod]. */
+    val moreBands: Boolean = false,
+    val demod: Demod = Demod.AM,
+    /** What the − and + buttons and the seek move by, on "More bands". */
+    val stepHz: Long = 9_000,
     /** FM stays mono, even on a stereo station. */
     val fmMono: Boolean = false,
     /** Which stations the seek and the FM scan stop on. */
@@ -174,6 +179,9 @@ data class SdrState(
 ) {
     fun frequency(mode: SdrMode) = if (mode == SdrMode.FM) fmHz else amHz
     fun squelch(mode: SdrMode) = if (mode == SdrMode.FM) squelchFm else squelchAm
+
+    /** "FM", "AM", or the mode chosen on "More bands". */
+    fun label(mode: SdrMode) = if (mode == SdrMode.FM) "FM" else demod.label
     val gain get() = Gain(if (autoGain) null else (gainDb * 10).roundToInt())
 }
 
@@ -236,7 +244,7 @@ class RadioController private constructor(private val app: Application) {
             else -> null
         }
         pausedTitle = when {
-            mode != null -> s.rdsInfo?.name ?: "${mode.name} ${formatFrequency(mode, s.frequency(mode))}"
+            mode != null -> s.rdsInfo?.name ?: "${s.label(mode)} ${formatFrequency(mode, s.frequency(mode))}"
             else -> station?.label ?: ""
         }
         stopSdr()
@@ -299,7 +307,7 @@ class RadioController private constructor(private val app: Application) {
 
     fun playFavorite(f: Favorite) = when (f) {
         is Favorite.Web -> playWeb(f.station)
-        is Favorite.Tuned -> playTuned(f.mode, f.frequencyHz)
+        is Favorite.Tuned -> playTuned(f.mode, f.frequencyHz, f.demod)
         is Favorite.Dab -> playDab(f.station)
     }
 
@@ -663,7 +671,7 @@ class RadioController private constructor(private val app: Application) {
         // Title and second line of the notification, the lock screen and Bluetooth displays.
         val shown: Pair<String, String>? = when {
             mode != null -> {
-                val frequency = "${mode.name} ${formatFrequency(mode, s.frequency(mode))}"
+                val frequency = "${s.label(mode)} ${formatFrequency(mode, s.frequency(mode))}"
                 val name = s.rdsInfo?.name
                 (name ?: frequency) to (s.rdsInfo?.text ?: if (name != null) frequency else "")
             }
@@ -734,6 +742,64 @@ class RadioController private constructor(private val app: Application) {
         restartIfActive(SdrMode.AM)
     }
 
+    /** Bands kept in memory: where each one was left, to come back to. */
+    private val leftAt = HashMap<Band, Long>()
+
+    /**
+     * "More bands" on or off. Off, the AM tab is medium-wave AM again and what only
+     * "More bands" shows goes back to its usual value.
+     */
+    fun setMoreBands(on: Boolean) {
+        _sdr.update {
+            when {
+                on -> it.copy(moreBands = true, demod = Demod.AM, stepHz = defaultStep(it.amHz, Demod.AM))
+                else -> it.copy(
+                    moreBands = false,
+                    demod = Demod.AM,
+                    amBandwidth = AmBandwidth.NORMAL,
+                    squelchAm = null,
+                    amHz = if (it.amHz in Region.mwMin..Region.mwMax) it.amHz else Band.MW.startHz,
+                )
+            }
+        }
+        saveSettings()
+        restartIfActive(SdrMode.AM)
+    }
+
+    fun setDemod(demod: Demod) {
+        val before = _sdr.value.demod
+        if (demod == before) return
+        _sdr.update {
+            // In and out of single sideband the step follows: fine for the one, by channel for the others.
+            it.copy(demod = demod, stepHz = if (demod.sideband != before.sideband) defaultStep(it.amHz, demod) else it.stepHz)
+        }
+        saveSettings()
+        restartIfActive(SdrMode.AM)
+    }
+
+    fun setStep(hz: Long) {
+        _sdr.update { it.copy(stepHz = hz) }
+        saveSettings()
+    }
+
+    /** Goes to [band], where it was left or where it starts. */
+    fun selectBand(band: Band) {
+        val now = _sdr.value.amHz
+        if (Band.of(now) == band) return
+        leftAt[Band.of(now)] = now
+        tuneBands(leftAt[band]?.takeIf { Band.of(it) == band } ?: band.startHz)
+    }
+
+    /** A frequency typed or a band chosen on "More bands": mode and step become those used there. */
+    fun tuneBands(hz: Long) {
+        val to = hz.coerceIn(BANDS_MIN_HZ, BANDS_MAX_HZ)
+        val before = _sdr.value
+        val demod = if (Band.of(to) != Band.of(before.amHz) || defaultDemod(to) != defaultDemod(before.amHz)) defaultDemod(to) else before.demod
+        _sdr.update { it.copy(demod = demod, stepHz = defaultStep(to, demod)) }
+        tune(SdrMode.AM, to)
+        if (demod != before.demod) restartIfActive(SdrMode.AM)
+    }
+
     fun setPpm(ppm: Int) {
         _sdr.update { it.copy(ppm = ppm) }
         saveSettings()
@@ -796,7 +862,10 @@ class RadioController private constructor(private val app: Application) {
         val s = _sdr.updateAndGet {
             it.copy(activeMode = mode, connecting = true, tuner = null, signalDb = null, stereo = false, rdsInfo = null, error = null)
         }
-        receiver.start(host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee, s.rds, s.ppm, s.fmMono, s.squelch(mode))
+        receiver.start(
+            host, port, mode, s.frequency(mode), s.gain, s.directSampling, s.amBandwidth.hz, s.biasTee, s.rds, s.ppm, s.fmMono,
+            s.squelch(mode), s.demod,
+        )
         updateNotification()
     }
 
@@ -861,9 +930,12 @@ class RadioController private constructor(private val app: Application) {
     private var fmScanJob: Job? = null
 
     /** Tunes to a station of the list or a favourite, starting the receiver if need be. */
-    fun playTuned(mode: SdrMode, hz: Long) {
+    fun playTuned(mode: SdrMode, hz: Long, demod: Demod = Demod.AM) {
+        // A favourite of "More bands" comes back in its mode.
+        val other = mode == SdrMode.AM && _sdr.value.demod != demod
+        if (other) _sdr.update { it.copy(demod = demod, stepHz = defaultStep(hz, demod)) }
         tune(mode, hz)
-        if (_sdr.value.activeMode != mode) requestSdr(mode)
+        if (_sdr.value.activeMode != mode || other) requestSdr(mode)
     }
 
     /** Where the scan started from, to go back to when it ends or is stopped. */
@@ -943,8 +1015,9 @@ class RadioController private constructor(private val app: Application) {
      * Steps [direction] (±1) through the band until the channel power stands out from the
      * quietest level met on the way, then on while it rises: the first step that stands out
      * is often the edge of the station, not its frequency.
+     * Gives up after [limit] steps: VHF and UHF are too wide to go round.
      */
-    fun seek(mode: SdrMode, direction: Int, min: Long, max: Long, step: Long) {
+    fun seek(mode: SdrMode, direction: Int, min: Long, max: Long, step: Long, limit: Int = Int.MAX_VALUE) {
         if (_sdr.value.activeMode != mode) return
         seekJob?.cancel()
         seekJob = scope.launch {
@@ -957,7 +1030,7 @@ class RadioController private constructor(private val app: Application) {
             }
             suspend fun levelAt(hz: Long) = levelAt(mode, hz)
             try {
-                repeat(((max - min) / step).toInt()) {
+                repeat(minOf((max - min) / step, limit.toLong()).toInt()) {
                     f = next(f)
                     val level = levelAt(f) ?: return@launch
                     if (it >= 2 && level > floor + _sdr.value.seek.seekDb) {

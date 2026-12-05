@@ -4,17 +4,22 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.SystemClock
+import io.github.usernamealreadytakensht.radio.DIRECT_SAMPLING_UNDER_HZ
+import io.github.usernamealreadytakensht.radio.Demod
 import io.github.usernamealreadytakensht.radio.Region
 import io.github.usernamealreadytakensht.radio.dsp.AUDIO_RATE
 import io.github.usernamealreadytakensht.radio.dsp.AmChain
 import io.github.usernamealreadytakensht.radio.dsp.FmChain
 import io.github.usernamealreadytakensht.radio.dsp.IQ_RATE
+import io.github.usernamealreadytakensht.radio.dsp.NfmChain
 import io.github.usernamealreadytakensht.radio.dsp.RdsInfo
 import io.github.usernamealreadytakensht.radio.dsp.Squelch
+import io.github.usernamealreadytakensht.radio.dsp.SsbChain
 import io.github.usernamealreadytakensht.radio.dsp.convertShiftQuarter
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
+/** The two tabs fed by this receiver: FM broadcast, and AM, which "More bands" widens. */
 enum class SdrMode { FM, AM }
 
 /** Gain in tenths of dB; null lets the tuner choose. */
@@ -45,6 +50,7 @@ class SdrReceiver(private val listener: Listener) {
         ppm: Int,
         @Volatile var mono: Boolean,
         @Volatile var squelchDb: Float?,
+        val demod: Demod,
     ) {
         @Volatile var active = true
         @Volatile var muted = false
@@ -74,9 +80,10 @@ class SdrReceiver(private val listener: Listener) {
         ppm: Int,
         mono: Boolean = false,
         squelchDb: Float? = null,
+        demod: Demod = Demod.AM,
     ) {
         stop()
-        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain, ppm, mono, squelchDb)
+        val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain, ppm, mono, squelchDb, demod)
         session = s
         Thread({ run(s) }, "sdr-$mode").apply {
             priority = Thread.MAX_PRIORITY
@@ -141,13 +148,17 @@ class SdrReceiver(private val listener: Listener) {
                 s.client = c
                 c.connect()
                 c.setSampleRate(IQ_RATE)
-                c.setDirectSampling(if (s.mode == SdrMode.AM && s.directSampling) 2 else 0)
                 c.setBiasTee(s.biasTee)
                 notify(s) { listener.onConnected(c.tunerName) }
 
                 val audio = newAudioTrack().also { track = it; it.play() }
                 val fm = if (s.mode == SdrMode.FM) FmChain(deEmphasis = Region.fmDeEmphasis) else null
-                val chain = fm ?: AmChain(s.amBandwidthHz)
+                val chain = fm ?: when (s.demod) {
+                    Demod.AM -> AmChain(s.amBandwidthHz)
+                    Demod.NFM -> NfmChain()
+                    Demod.USB -> SsbChain(upper = true)
+                    Demod.LSB -> SsbChain(upper = false)
+                }
                 val raw = ByteArray(BLOCK * 2)
                 val i = FloatArray(BLOCK)
                 val q = FloatArray(BLOCK)
@@ -156,10 +167,18 @@ class SdrReceiver(private val listener: Listener) {
                 var phase = 0
                 var lastReport = 0L
                 var tuned = 0L
+                var direct: Boolean? = null
                 while (s.active) {
                     val f = s.pendingFrequency.getAndSet(-1)
                     // Tuned fs/4 above the station, see convertShiftQuarter.
                     if (f > 0) {
+                        // Direct sampling only where the tuner does not reach: "More bands"
+                        // goes from long wave to UHF without reconnecting.
+                        val wanted = s.mode == SdrMode.AM && s.directSampling && f < DIRECT_SAMPLING_UNDER_HZ
+                        if (wanted != direct) {
+                            c.setDirectSampling(if (wanted) 2 else 0)
+                            direct = wanted
+                        }
                         c.setFrequency(f + IQ_RATE / 4)
                         // What waits in the buffers is the old frequency: the level shown and
                         // the seek would lag behind.
