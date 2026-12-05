@@ -59,7 +59,9 @@ class Storage(context: Context) {
      */
     fun reset(keepStations: Boolean) {
         val kept = if (keepStations) STATION_KEYS.associateWith { prefs.getString(it, null) } else emptyMap()
-        val edit = prefs.edit().clear()
+        // "More bands" is written as off: left out, the favourites kept would turn it back on,
+        // as they do for someone coming from a version without the setting.
+        val edit = prefs.edit().clear().putBoolean("moreBands", false)
         for ((key, value) in kept) if (value != null) edit.putString(key, value)
         edit.commit()
     }
@@ -98,7 +100,7 @@ class Storage(context: Context) {
             prefs.getBoolean("moreBands", false)
         } else {
             s.amHz !in mw || s.amBandwidth != AmBandwidth.NORMAL || s.squelchAm != null ||
-                loadFavorites().any { it is Favorite.Tuned && it.mode == SdrMode.AM && it.frequencyHz !in mw }
+                loadFavorites().any { it is Favorite.Tuned && it.mode == SdrMode.AM && (it.frequencyHz !in mw || it.demod != Demod.AM) }
         }
         return if (more) {
             s.copy(moreBands = true, stepHz = if (prefs.contains("stepHz")) s.stepHz else defaultStep(s.amHz, s.demod))

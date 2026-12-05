@@ -918,7 +918,8 @@ private fun ResetEverything(vm: RadioController) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         "The settings of the key, the proxies, the alarm, every option, the recent stations and the cache " +
-                            "are erased. What is playing stops and the app starts again.",
+                            "are erased. What is playing stops and the app starts again. Favourites kept from \"More bands\" " +
+                            "show again once it is turned back on.",
                     )
                     Row(
                         Modifier.fillMaxWidth().clickable { keep = !keep },

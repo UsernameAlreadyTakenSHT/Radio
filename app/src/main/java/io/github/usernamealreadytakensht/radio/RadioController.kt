@@ -1283,6 +1283,8 @@ class RadioController private constructor(private val app: Application) {
         Alarm.schedule(app, _alarm.value.copy(enabled = false))
         scope.launch {
             withContext(Dispatchers.IO) {
+                // Now, not in a few seconds as after a stop: the app is about to end.
+                UsbKey.close()
                 WebCache.clear()
                 storage.reset(keepStations)
             }
