@@ -90,7 +90,7 @@ class BandsTest {
         assertEquals(1_000.0, pitch(audio, skip), 5.0)
         // Levelled: a weak station as loud as a strong one.
         assertEquals(0.35, rms(audio, skip), 0.08)
-        val (wi, wq) = tone(1.0, 1_000.0, level = 0.003)
+        val (wi, wq) = tone(1.0, 1_000.0, level = 0.01)
         assertEquals(0.35, rms(run(SsbChain(upper = true), wi, wq), skip), 0.08)
 
         // The same signal is nothing to the lower sideband: 40 dB down at least.
@@ -123,10 +123,13 @@ class BandsTest {
 
     @Test
     fun anEmptyFrequencyIsNotBroughtToFullVolume() {
+        // As a key gives it: 8-bit samples, with a noise of two steps.
         val n = (fs * 0.5).toInt()
         val r = java.util.Random(1)
-        val i = FloatArray(n) { (r.nextGaussian() * 1e-4).toFloat() }
-        val q = FloatArray(n) { (r.nextGaussian() * 1e-4).toFloat() }
-        assertTrue(rms(run(SsbChain(upper = true), i, q), AUDIO_RATE / 4) < 0.05)
+        fun sample() = (Math.round(127.5 + 2 * r.nextGaussian()).coerceIn(0, 255) - 127.5f) / 127.5f
+        val i = FloatArray(n) { sample() }
+        val q = FloatArray(n) { sample() }
+        val level = rms(run(SsbChain(upper = true), i, q), AUDIO_RATE / 4)
+        assertTrue("noise at $level", level < 0.15)
     }
 }

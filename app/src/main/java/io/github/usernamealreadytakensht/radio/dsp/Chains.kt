@@ -308,7 +308,11 @@ class SsbChain(private val upper: Boolean) : DemodChain {
         const val OSC_PERIOD = 8
         const val LEVEL = 0.5f
 
-        /** Under this the gain stops rising: the noise of an empty frequency is not brought to full volume. */
-        const val QUIETEST = 2e-4f
+        /**
+         * Under this the gain stops rising: the noise of an empty frequency is not brought to
+         * full volume. A key gives 8-bit samples: with a noise of two steps of them, what
+         * is left in the sideband peaks around 0.0025, half of this.
+         */
+        const val QUIETEST = 5e-3f
     }
 }

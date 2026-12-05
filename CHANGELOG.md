@@ -13,6 +13,7 @@
 - **AM**: changing the region left the frequency on the grid of the other one (1008 kHz, then 1018, 1028… in the Americas), or outside medium wave; it now goes to the nearest channel of the new grid.
 - **Reset everything**: the USB key is closed before the app starts again, and "More bands" goes back to off like every other setting, even when favourites kept from it remain.
 - **USB key**: the antenna power (Bias-T) stayed on after the radio stopped, until the key was unplugged; it is now cut when the app lets go of the key, a few seconds after the stop.
+- **More bands**: in USB and LSB an empty frequency played its noise at full volume: the level below which the sound stops being raised was under what an 8-bit key can give.
 
 ## v0.1.9 — 2026-12-05
 
