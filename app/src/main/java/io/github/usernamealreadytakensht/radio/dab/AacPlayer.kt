@@ -14,6 +14,7 @@ class AacPlayer(val config: AacConfig, val drc: Boolean = true) {
     private val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
     private val info = MediaCodec.BufferInfo()
     private var track: AudioTrack? = null
+    private var margin: AudioMargin? = null
     private var pts = 0L
 
     /** The decoder gave up: it stays unusable, the receiver replaces this player. */
@@ -57,6 +58,7 @@ class AacPlayer(val config: AacConfig, val drc: Boolean = true) {
                     val out = codec.getOutputBuffer(index)
                     if (out != null && info.size > 0) {
                         val t = track ?: newTrack(codec.outputFormat).also { track = it }
+                        margin?.restore()
                         out.position(info.offset)
                         out.limit(info.offset + info.size)
                         t.write(out, info.size, AudioTrack.WRITE_BLOCKING)
@@ -75,7 +77,7 @@ class AacPlayer(val config: AacConfig, val drc: Boolean = true) {
     private fun newTrack(format: MediaFormat): AudioTrack {
         val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        return newDabTrack(rate, channels)
+        return newDabTrack(rate, channels).also { margin = AudioMargin(it) }
     }
 
     fun release() {

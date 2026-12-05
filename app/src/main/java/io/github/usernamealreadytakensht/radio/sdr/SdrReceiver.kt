@@ -7,6 +7,7 @@ import android.os.SystemClock
 import io.github.usernamealreadytakensht.radio.DIRECT_SAMPLING_UNDER_HZ
 import io.github.usernamealreadytakensht.radio.Demod
 import io.github.usernamealreadytakensht.radio.Region
+import io.github.usernamealreadytakensht.radio.dab.AudioMargin
 import io.github.usernamealreadytakensht.radio.dsp.AUDIO_RATE
 import io.github.usernamealreadytakensht.radio.dsp.AmChain
 import io.github.usernamealreadytakensht.radio.dsp.FmChain
@@ -160,6 +161,7 @@ class SdrReceiver(private val listener: Listener) {
                 notify(s) { listener.onConnected(c.tunerName) }
 
                 val audio = newAudioTrack().also { track = it; it.play() }
+                val margin = AudioMargin(audio, float = true)
                 val fm = if (s.mode == SdrMode.FM) FmChain(deEmphasis = Region.fmDeEmphasis) else null
                 val chain = fm ?: when (s.demod) {
                     Demod.AM -> AmChain(s.amBandwidthHz)
@@ -225,6 +227,7 @@ class SdrReceiver(private val listener: Listener) {
                     squelch.thresholdDb = s.squelchDb
                     squelch.apply(chain.signalDb, out, n)
                     if (s.muted) out.fill(0f, 0, 2 * n)
+                    margin.restore()
                     audio.write(out, 0, 2 * n, AudioTrack.WRITE_BLOCKING)
 
                     val now = SystemClock.elapsedRealtime()

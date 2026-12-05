@@ -29,11 +29,42 @@ fun newDabTrack(rate: Int, channels: Int): AudioTrack {
         .also { it.play() }
 }
 
+/**
+ * The key's clock and the phone's are not the same one: when the phone plays a little
+ * faster than the key delivers, the sound waiting in [track] melts away over an hour or so,
+ * and from then on every hiccup is heard. Each time the track has run dry, [restore] puts a
+ * moment of silence in before the sound, which gives that margin back.
+ */
+class AudioMargin(private val track: AudioTrack, float: Boolean = false) {
+    private var seen = track.underrunCount
+    private val frames = track.sampleRate * MARGIN_MS / 1000 * track.channelCount
+    private val floats = if (float) FloatArray(frames) else null
+    private val shorts = if (float) null else ShortArray(frames)
+
+    /** To call before writing sound. */
+    fun restore() {
+        val now = track.underrunCount
+        if (now == seen) return
+        seen = now
+        if (floats != null) {
+            track.write(floats, 0, floats.size, AudioTrack.WRITE_BLOCKING)
+        } else if (shorts != null) {
+            track.write(shorts, 0, shorts.size)
+        }
+    }
+
+    private companion object {
+        const val MARGIN_MS = 120
+    }
+}
+
 /** Plays the stereo PCM of a classic DAB (MP2) service. */
 class PcmPlayer(val rate: Int) {
     private val track = newDabTrack(rate, 2)
+    private val margin = AudioMargin(track)
 
     fun write(samples: ShortArray, count: Int) {
+        margin.restore()
         track.write(samples, 0, count)
     }
 
