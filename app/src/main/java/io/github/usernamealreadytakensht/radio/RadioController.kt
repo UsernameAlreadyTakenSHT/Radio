@@ -1228,6 +1228,26 @@ class RadioController private constructor(private val app: Application) {
         webPlayer.stop()
     }
 
+    /**
+     * Back to how the app was when installed: settings, proxy, alarm, recent stations and
+     * cache, and with [keepStations] off the favourites and the stations found too.
+     * The app then starts again, which is the sure way for every screen to forget.
+     */
+    fun resetEverything(keepStations: Boolean) {
+        stopAll()
+        Alarm.schedule(app, _alarm.value.copy(enabled = false))
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                WebCache.clear()
+                storage.reset(keepStations)
+            }
+            app.packageManager.getLaunchIntentForPackage(app.packageName)?.component?.let {
+                app.startActivity(android.content.Intent.makeRestartActivityTask(it))
+            }
+            Runtime.getRuntime().exit(0)
+        }
+    }
+
     companion object {
         /** How long the key on this phone stays open after the last receiver stopped. */
         const val KEY_RELEASE_MS = 3_000L

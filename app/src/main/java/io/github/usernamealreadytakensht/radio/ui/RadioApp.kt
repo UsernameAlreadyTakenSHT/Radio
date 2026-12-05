@@ -69,6 +69,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -906,6 +909,44 @@ private fun GainCard(s: SdrState, vm: RadioController, mode: SdrMode? = null) {
     }
 }
 
+/** The way back to a freshly installed app, behind a question. */
+@Composable
+private fun ResetEverything(vm: RadioController) {
+    var ask by rememberSaveable { mutableStateOf(false) }
+    var keep by rememberSaveable { mutableStateOf(true) }
+    OutlinedButton(onClick = { ask = true }) { Text("Reset everything…") }
+    Text(
+        "Puts every setting back to how it was when the app was installed.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (ask) {
+        AlertDialog(
+            onDismissRequest = { ask = false },
+            title = { Text("Reset everything?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "The settings of the key, the proxies, the alarm, every option, the recent stations and the cache " +
+                            "are erased. What is playing stops and the app starts again.",
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().clickable { keep = !keep },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = keep, onCheckedChange = { keep = it })
+                        Text("Keep my favourites and the stations found by the scans")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.resetEverything(keep) }) { Text("Reset", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancel") } },
+        )
+    }
+}
+
 /**
  * What is set once: the key, the web side, the broadcast options, the alarm, the proxies, "More bands".
  * Six groups, one open at a time; closed, the page fits on a screen.
@@ -1031,6 +1072,7 @@ private fun SettingsTab(vm: RadioController) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            ResetEverything(vm)
         }
         Text(
             "Radio $version · GPL-3.0-or-later\ngithub.com/UsernameAlreadyTakenSHT/Radio",

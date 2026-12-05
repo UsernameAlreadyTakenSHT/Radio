@@ -36,6 +36,11 @@ sealed class Favorite {
 class Storage(context: Context) {
     private val prefs = context.getSharedPreferences("radio", Context.MODE_PRIVATE)
 
+    private companion object {
+        /** The favourites and the results of the FM and DAB+ scans. */
+        val STATION_KEYS = listOf("favorites", "fm", "dab")
+    }
+
     fun loadFavorites(): List<Favorite> = runCatching {
         val a = JSONArray(prefs.getString("favorites", "[]"))
         (0 until a.length()).mapNotNull { parseFavorite(a.getJSONObject(it)) }
@@ -48,6 +53,17 @@ class Storage(context: Context) {
     }
 
     /** The receiver settings as they were left: source, frequencies, gain, Bias-T, AM options. */
+    /**
+     * Forgets everything kept here, or everything but the favourites and the stations the
+     * scans found with [keepStations]. Written before returning: the app restarts right after.
+     */
+    fun reset(keepStations: Boolean) {
+        val kept = if (keepStations) STATION_KEYS.associateWith { prefs.getString(it, null) } else emptyMap()
+        val edit = prefs.edit().clear()
+        for ((key, value) in kept) if (value != null) edit.putString(key, value)
+        edit.commit()
+    }
+
     fun loadSdr(): SdrState {
         val d = SdrState()
         val s = d.copy(

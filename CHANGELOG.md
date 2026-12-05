@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Settings**: Advanced → "Reset everything…" puts the app back to how it was when installed (key, proxies, alarm, options, recent stations, cache) and starts it again; the favourites and the stations found by the scans are kept unless the box is unticked.
+
 ## v0.1.9 — 2026-12-05
 
 ### Added
