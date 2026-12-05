@@ -17,6 +17,7 @@
 - **DAB+**: the constant a real key adds to its samples could put the receiver one carrier (1 kHz) beside the ensemble, synchronised but reading nothing until the channel was changed. That constant is now taken off, the search for the carriers looks at eight symbols instead of one, and a receiver that reads nothing for a second looks again.
 - **DAB+**: a key whose clock is more than 60 ppm off lost the ensemble every few seconds; the timing is now followed twice as far.
 - **DAB+**: a block of noise that passed its check could describe a sub-channel lying outside the frame, and choosing its station stopped the receiver on an internal error; such a description is now left aside.
+- **FM, AM, DAB+**: a receiver ending on an error at the very moment another started could leave the new one playing while the app showed it stopped, with no way to stop it.
 
 ## v0.1.9 — 2026-12-05
 

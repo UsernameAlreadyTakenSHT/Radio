@@ -57,7 +57,7 @@ class DabReceiver(private val listener: Listener) {
 
     val running get() = session != null
 
-    fun start(host: String, port: Int, channel: DabChannel, sid: Int?, gain: Gain, biasTee: Boolean, ppm: Int, slideshow: Boolean, drc: Boolean = true) {
+    fun start(host: String, port: Int, channel: DabChannel, sid: Int?, gain: Gain, biasTee: Boolean, ppm: Int, slideshow: Boolean, drc: Boolean = true) = synchronized(lock) {
         stop()
         val s = Session(host, port, Target(channel, sid), gain, biasTee, ppm, slideshow, drc)
         session = s
@@ -65,6 +65,7 @@ class DabReceiver(private val listener: Listener) {
             priority = Thread.MAX_PRIORITY
             start()
         }
+        Unit
     }
 
     /** Retunes (or only changes service when [channel] is the current one). */
@@ -95,14 +96,17 @@ class DabReceiver(private val listener: Listener) {
         session?.pendingBiasTee?.set(on)
     }
 
-    fun stop() {
+    fun stop(): Unit = synchronized(lock) {
         val s = session ?: return
         session = null
         s.active = false
         s.client?.let { c -> Thread { runCatching { c.close() } }.start() }
     }
 
-    private inline fun notify(s: Session, block: () -> Unit) {
+    /** Start, stop and what a session reports are one at a time, as in SdrReceiver. */
+    private val lock = Any()
+
+    private inline fun notify(s: Session, block: () -> Unit) = synchronized(lock) {
         if (session === s) block()
     }
 

@@ -81,7 +81,7 @@ class SdrReceiver(private val listener: Listener) {
         mono: Boolean = false,
         squelchDb: Float? = null,
         demod: Demod = Demod.AM,
-    ) {
+    ) = synchronized(lock) {
         stop()
         val s = Session(host, port, mode, directSampling, amBandwidthHz, biasTee, rds, frequencyHz, gain, ppm, mono, squelchDb, demod)
         session = s
@@ -89,6 +89,7 @@ class SdrReceiver(private val listener: Listener) {
             priority = Thread.MAX_PRIORITY
             start()
         }
+        Unit
     }
 
     fun tune(frequencyHz: Long) {
@@ -128,7 +129,7 @@ class SdrReceiver(private val listener: Listener) {
         session?.pendingBiasTee?.set(on)
     }
 
-    fun stop() {
+    fun stop(): Unit = synchronized(lock) {
         val s = session ?: return
         session = null
         s.active = false
@@ -136,7 +137,14 @@ class SdrReceiver(private val listener: Listener) {
         s.client?.let { c -> Thread { runCatching { c.close() } }.start() }
     }
 
-    private inline fun notify(s: Session, block: () -> Unit) {
+    /**
+     * Start, stop and what a session reports are one at a time: a session ending on an error
+     * while another starts would otherwise take the new one for itself and declare it
+     * stopped, leaving it playing with nothing to stop it.
+     */
+    private val lock = Any()
+
+    private inline fun notify(s: Session, block: () -> Unit) = synchronized(lock) {
         if (session === s) block()
     }
 
