@@ -2,6 +2,7 @@ package io.github.usernamealreadytakensht.radio
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 
 /**
  * The phone's own FM radio app, when it has one. Android has no public API for the FM tuner
@@ -34,12 +35,14 @@ object BuiltInFm {
             val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrDefault("FM Radio")
             return App(label, intent)
         }
-        // Otherwise any launcher app named like an FM radio, other than this one.
+        // Otherwise an app that came with the phone and is named like an FM radio. One the
+        // user installed is an internet radio ("Radio FM"), not the phone's tuner.
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         @Suppress("DEPRECATION")
         for (info in pm.queryIntentActivities(main, 0)) {
             val pkg = info.activityInfo.packageName
             if (pkg == context.packageName) continue
+            if (info.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM == 0) continue
             val label = info.loadLabel(pm).toString()
             if (LABEL.containsMatchIn(label)) {
                 val intent = pm.getLaunchIntentForPackage(pkg) ?: continue

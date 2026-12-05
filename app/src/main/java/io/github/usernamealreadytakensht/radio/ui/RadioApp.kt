@@ -759,7 +759,11 @@ private fun SdrStatus(s: SdrState, mode: SdrMode, active: Boolean) {
 @Composable
 private fun BuiltInFmCard() {
     val context = LocalContext.current
-    val app = remember { BuiltInFm.find(context) } ?: return
+    // Looked for off the main thread: it goes through every app of the phone.
+    val found by androidx.compose.runtime.produceState<BuiltInFm.App?>(null) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BuiltInFm.find(context) }
+    }
+    val app = found ?: return
     SectionCard("Phone's FM tuner") {
         Text(
             "This phone has its own FM radio (wired headphones as the antenna). Android gives no way " +
